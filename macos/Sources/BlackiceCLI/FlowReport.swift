@@ -222,7 +222,7 @@ public struct FlowReport: Equatable, Sendable {
         "approved;address_mismatch": "approved, but to an address not the host's",
         "no_rule": "no rule",
         "dns_no_rule": "no rule names this app",
-        "filter_identity_unavailable": "filter identity unavailable",
+        "dns_no_rule;no_filter_identity": "no rule names this app, and the filter could not read its own identity",
         "tls_unparsed": "hello not readable as TLS",
         "no_host": "no host name",
         "idle_before_hello": "sent nothing for 2 minutes",

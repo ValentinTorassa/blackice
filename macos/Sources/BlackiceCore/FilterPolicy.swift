@@ -214,13 +214,14 @@ public enum FilterPolicy {
             // The resolver's own lookups and the extension's always pass: its address checks
             // resolve hosts through the same resolver.
             if snapshot.mode == .blockAll, flow.identity != .verified(systemResolver) {
-                let filterIdentityMissing = context.filterIdentity == nil
                 let isFilter = context.filterIdentity.map { flow.identity == .verified($0) } ?? false
                 if !isFilter {
                     let aside = setAside(flow, snapshot.config)
                     guard let identity = nameable(flow, snapshot, aside: aside),
                           hasRuleOrService(identity, aside.isEmpty ? identity : nil, snapshot.config) else {
-                        return .drop(reason: filterIdentityMissing ? "filter_identity_unavailable" : "dns_no_rule")
+                        // With its own identity unread the extension cannot tell its lookups from
+                        // an unnamed app's, so the drop says that too.
+                        return .drop(reason: context.filterIdentity == nil ? "dns_no_rule;no_filter_identity" : "dns_no_rule")
                     }
                 }
             }

@@ -204,7 +204,8 @@ struct FlowReportTests {
         #expect(FlowReport.words("ask_capacity") == "too many waiting for an answer")
         #expect(FlowReport.words("lookup_timeout") == "the lookup of its host waited too long")
         #expect(FlowReport.words("dns_no_rule") == "no rule names this app")
-        #expect(FlowReport.words("filter_identity_unavailable") == "filter identity unavailable")
+        #expect(FlowReport.words("dns_no_rule;no_filter_identity")
+            == "no rule names this app, and the filter could not read its own identity")
     }
 
     /// An address mismatch says why, and a wait the Mac slept through is not one nobody answered:
