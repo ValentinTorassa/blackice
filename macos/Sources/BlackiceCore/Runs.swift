@@ -36,12 +36,10 @@ public struct ProcessKey: Hashable, Sendable {
 public struct ProcessEntry: Equatable, Sendable {
     public let key: ProcessKey
     public let parent: Int32
-    public let uid: UInt32
 
-    public init(key: ProcessKey, parent: Int32, uid: UInt32) {
+    public init(key: ProcessKey, parent: Int32) {
         self.key = key
         self.parent = parent
-        self.uid = uid
     }
 }
 
@@ -63,7 +61,7 @@ public struct ProcessTable: Sendable {
             let size = Int32(MemoryLayout<proc_bsdinfo>.size)
             guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
             return ProcessEntry(key: ProcessKey(pid: pid, seconds: info.pbi_start_tvsec, microseconds: info.pbi_start_tvusec),
-                                parent: Int32(bitPattern: info.pbi_ppid), uid: info.pbi_uid)
+                                parent: Int32(bitPattern: info.pbi_ppid))
         },
         allPIDs: {
             let count = proc_listallpids(nil, 0)
@@ -318,8 +316,8 @@ public struct RunSummary: Codable, Equatable, Sendable {
 
     /// The command's PID.
     public let pid: Int32
-    /// The user it runs as: status and the menu show a person their own runs, whose logs are in
-    /// their home.
+    /// The user who started it, whose CLI writes the log: status and the menu show a person their
+    /// own runs, whose logs are in their home. The command itself may run as another (sudo).
     public let uid: UInt32
     /// The command's name as it was typed; nil when the CLI sent none.
     public let name: String?
@@ -381,7 +379,7 @@ public struct RunReply: CheckedMessage, Equatable {
 
     public let version: Int
     public let status: Status
-    /// A short code: started, read, ended, no_process, not_your_child, other_user, too_many_runs,
+    /// A short code: started, read, ended, no_process, not_your_child, too_many_runs,
     /// already_running, no_run, unavailable, invalid_request.
     public let reason: String
     public let message: String
@@ -481,16 +479,17 @@ public final class RunScopes: @unchecked Sendable {
         }
     }
 
-    /// A run rooted at `pid`, which must be the sender's own child, run by the same user: a process
-    /// cannot have another's connections logged. The CLI starts the command suspended and asks
-    /// before it lets it run.
+    /// A run rooted at `pid`, which must be the sender's own child: a process cannot have another's
+    /// connections logged. The CLI starts the command suspended and asks before it lets it run.
+    /// The user the command runs as is not asked: `sudo` and other programs that change it are the
+    /// person's own command too, and so is whatever runs as another user further down the run,
+    /// which follows parents whatever the user.
     func start(pid: Int32, name: String? = nil, log: String? = nil, peer: RunPeer, table: ProcessTable,
                now: Date = Date()) -> RunReply {
         guard let entry = table.entry(pid) else { return .refused("no_process", "process \(pid) is not running") }
         guard entry.parent == peer.pid else {
             return .refused("not_your_child", "process \(pid) was not started by the process asking")
         }
-        guard entry.uid == peer.uid else { return .refused("other_user", "process \(pid) runs as another user") }
         lock.lock(); defer { lock.unlock() }
         guard !scopes.values.contains(where: { $0.root == entry.key }) else {
             return .refused("already_running", "process \(pid) has a run already")
@@ -500,7 +499,7 @@ public final class RunScopes: @unchecked Sendable {
         }
         let id = nextID
         nextID += 1
-        scopes[id] = Scope(id: id, owner: peer.owner, root: entry.key, uid: entry.uid, name: name, log: log,
+        scopes[id] = Scope(id: id, owner: peer.owner, root: entry.key, uid: peer.uid, name: name, log: log,
                            started: now.timeIntervalSince1970)
         return RunReply(status: .ok, reason: "started", scope: id)
     }

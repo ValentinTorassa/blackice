@@ -1052,6 +1052,11 @@ struct AgentConnectTests {
         }
         #expect(out.items.contains("  ✓ blackice is on in accept-all mode until fx is set up"))
         #expect(!out.items.contains { $0.hasPrefix("Connecting fx") || $0.contains("Switch to ask mode") })
+        // It ends as a first start with no agent does: where to go next, the run with fx's own command.
+        #expect(out.items.contains("Next"))
+        #expect(out.items.contains { $0.hasPrefix("  blackice pending ") && $0.hasSuffix(" what waits for an answer") })
+        #expect(out.items.contains { $0.hasPrefix("  blackice run --log -- fx ") })
+        #expect(out.items.contains("  Docs: https://blackice-macos.vercel.app/docs"))
     }
 
     @Test func aFailedSignInIsOfferedAgain() throws {

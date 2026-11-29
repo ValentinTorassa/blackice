@@ -13,9 +13,9 @@ private final class FakeProcesses: @unchecked Sendable {
     private let lock = NSLock()
     private var entries: [Int32: ProcessEntry] = [:]
 
-    func add(_ pid: Int32, parent: Int32, start: UInt64 = 1, uid: UInt32 = 501) {
+    func add(_ pid: Int32, parent: Int32, start: UInt64 = 1) {
         lock.lock(); defer { lock.unlock() }
-        entries[pid] = ProcessEntry(key: key(pid, start), parent: parent, uid: uid)
+        entries[pid] = ProcessEntry(key: key(pid, start), parent: parent)
     }
 
     func remove(_ pid: Int32) {
@@ -27,7 +27,7 @@ private final class FakeProcesses: @unchecked Sendable {
     func reparent(_ pid: Int32, to parent: Int32 = 1) {
         lock.lock(); defer { lock.unlock() }
         guard let entry = entries[pid] else { return }
-        entries[pid] = ProcessEntry(key: entry.key, parent: parent, uid: entry.uid)
+        entries[pid] = ProcessEntry(key: entry.key, parent: parent)
     }
 
     var table: ProcessTable {
@@ -46,7 +46,7 @@ private func key(_ pid: Int32, _ start: UInt64 = 1) -> ProcessKey { ProcessKey(p
 /// launchd, a terminal's shell (100), blackice (200) and its command (300).
 private func tree() -> FakeProcesses {
     let processes = FakeProcesses()
-    processes.add(1, parent: 0, uid: 0)
+    processes.add(1, parent: 0)
     processes.add(100, parent: 1)
     processes.add(200, parent: 100)
     processes.add(300, parent: 200)
@@ -98,12 +98,15 @@ struct RunScopesTests {
         #expect(runs.handle(.start(pid: 300), peer: RunPeer(pid: 100, uid: 501, owner: peer.owner),
                             table: processes.table).reason == "not_your_child")
         #expect(runs.handle(.start(pid: 999), peer: peer, table: processes.table).reason == "no_process")
-        processes.add(301, parent: 200, uid: 0)
-        #expect(runs.handle(.start(pid: 301), peer: peer, table: processes.table).reason == "other_user")
         let started = runs.handle(.start(pid: 300), peer: peer, table: processes.table)
         #expect(started.status == .ok && started.scope != nil)
         #expect(runs.handle(.start(pid: 300), peer: peer, table: processes.table).reason == "already_running")
-        #expect(!runs.isActive || runs.count == 1)
+        #expect(runs.isActive && runs.count == 1)
+        // A command that runs as another user, as sudo does from its first instruction, is the
+        // person's own child like any other: the run is theirs, and so is its log.
+        processes.add(301, parent: 200)
+        #expect(runs.handle(.start(pid: 301, name: "sudo"), peer: peer, table: processes.table).status == .ok)
+        #expect(runs.summaries().map(\.uid) == [501, 501] && runs.summaries().last?.name == "sudo")
     }
 
     @Test func itsFlowsAreThoseOfTheRootAndAllBelowIt() throws {
@@ -488,7 +491,8 @@ extension InterruptsTests {
                                         output: SystemOutput(stdout: { _ in }, stderr: { errors.append($0) }))
         #expect(status == ExitCode.unavailable)
         #expect(!FileManager.default.fileExists(atPath: marker.path))
-        #expect(errors.first?.contains("8 runs are on already") == true)
+        // The filter answered, so the line does not ask whether blackice is on.
+        #expect(errors == ["blackice run: the filter refused the run (8 runs are on already), so /bin/sh did not run."])
         #expect((try? FileManager.default.contentsOfDirectory(atPath: RunLogFile.folder(home: home).path))?.isEmpty == true)
     }
 

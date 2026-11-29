@@ -797,7 +797,7 @@ final class FilterDataProvider: NEFilterDataProvider, FilterServiceHandler {
         return .forgotten(count)
     }
 
-    /// `blackice run`: RunScopes checks that the root is the peer's own child, run by its user.
+    /// `blackice run`: RunScopes checks that the root is the peer's own child.
     func run(_ request: RunRequest, peer: RunPeer) -> RunReply {
         let reply = runs.handle(request, peer: peer, table: processes)
         if request.action != .read || reply.status == .refused {

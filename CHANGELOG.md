@@ -5,7 +5,9 @@
 Added:
 - `blackice run --log -- COMMAND`: runs the command in your terminal and logs every connection it opens, and those
   of every program it starts, with the host, one JSON line each, to `~/Library/Logs/blackice/runs/`. When the command
-  ends, the hosts are summed up, and `run` exits with the command's status. The command starts suspended and runs
+  ends, the hosts are summed up, and `run` exits with the command's status. Control-C goes to the command, as in any
+  terminal, and a command that runs as another user is logged too (`blackice run --log -- sudo make install`). The
+  run ends when the command does. The command starts suspended and runs
   only once the filter holds its run, so its first connection is in the log. A connection belongs to the run through
   the parents of the process it is for; a program left running after its parent exits stays in the run when blackice
   saw it before. The run changes no verdict: each connection is decided by the mode and the rules, as for any app.

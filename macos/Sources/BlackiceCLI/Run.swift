@@ -84,8 +84,14 @@ public enum RunCommand {
             var status: Int32 = 0
             _ = waitpid(pid, &status, 0)
             log.remove()
-            output.stderr("blackice run: the filter did not start the run (\(error)), so \(Describe.terminalSafe(program)) " +
-                          "did not run. Is blackice on? blackice status")
+            let shown = Describe.terminalSafe(program)
+            // A refusal is the filter's answer: it is on. Anything else is no answer at all.
+            if let refused = error as? RunStartRefused {
+                output.stderr("blackice run: the filter refused the run (\(refused)), so \(shown) did not run.")
+            } else {
+                output.stderr("blackice run: the filter did not start the run (\(error)), so \(shown) did not run. " +
+                              "Is blackice on? blackice status")
+            }
             return ExitCode.unavailable
         }
         let name = Describe.terminalSafe((program as NSString).lastPathComponent)
