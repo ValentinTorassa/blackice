@@ -283,7 +283,8 @@ public struct RunTally: Equatable {
     public init() {}
 
     public mutating func add(_ record: RunRecord) {
-        let port = record.port.flatMap { [80, 443].contains($0) ? nil : $0 }
+        // 0 is a socket with no port (traceroute's and ping's raw ones), not a port to show.
+        let port = record.port.flatMap { [0, 80, 443].contains($0) ? nil : $0 }
         let host = (record.host ?? record.ip ?? "an unknown host") + (port.map { ":\($0)" } ?? "")
         flows[record.flow] = Flow(host: host, program: Self.program(record), verdict: record.verdict, loopback: record.loopback)
     }

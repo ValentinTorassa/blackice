@@ -360,9 +360,12 @@ struct RunTallyTests {
         tally.add(record(4, host: "registry.example", app: "HX7739G8FX/node"))
         tally.add(record(5, host: nil, ip: "198.51.100.4", port: 22, app: "cdhash/" + testCDHash))
         tally.add(record(6, host: nil, ip: "127.0.0.1", port: 8080, loopback: true))
+        // A raw socket, as traceroute's, has no port.
+        tally.add(record(7, host: nil, ip: "1.1.1.1", port: 0, app: "apple/com.apple.traceroute"))
         let lines = tally.lines(program: "claude", status: 0, signal: 0, logPath: "~/Library/Logs/blackice/runs/x.jsonl",
                                 lost: 0, failure: nil)
-        #expect(lines.first == "blackice: claude exited with status 0: 4 connections to 3 hosts, 1 dropped")
+        #expect(lines.first == "blackice: claude exited with status 0: 5 connections to 4 hosts, 1 dropped")
+        #expect(lines.contains { $0.hasPrefix("  1.1.1.1 ") && $0.hasSuffix("com.apple.traceroute") })
         #expect(lines[1].hasPrefix("  api.example") && lines[1].contains(" 2  com.apple.curl  (1 dropped)"))
         #expect(lines.contains { $0.hasPrefix("  198.51.100.4:22") && $0.hasSuffix("curl") })
         #expect(lines.contains { $0.hasPrefix("  registry.example") && $0.hasSuffix("node") })
