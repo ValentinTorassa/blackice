@@ -3,7 +3,7 @@ import { FastLink } from '@/components/fast-link'
 import { DemoVideo } from '@/components/landing/demo-video'
 import { FlowDiagram } from '@/components/landing/flow-diagram'
 import { demo } from '@/lib/demo'
-import { configExample, configIntro, details, hero, install, modes, status, steps } from '@/lib/landing-content'
+import { configExample, configIntro, details, hero, install, modes, oneCommand, status, steps } from '@/lib/landing-content'
 import { release } from '@/lib/release'
 import { site } from '@/lib/site-metadata'
 import { homepageStructuredData } from '@/lib/structured-data'
@@ -100,6 +100,17 @@ export default function Home() {
               </p>
             ))}
           </div>
+        </Section>
+
+        <Section id="one-command" label="one command">
+          <p className="mb-4 max-w-[600px] text-muted-foreground">
+            <Inline text={oneCommand.intro} /> The{' '}
+            <FastLink href="/docs/cli#one-commands-connections" className={textLink}>
+              CLI docs
+            </FastLink>{' '}
+            say what each line of the log holds.
+          </p>
+          <CodeBlock code={oneCommand.command}>{oneCommand.example}</CodeBlock>
         </Section>
 
         <Section id="configuration" label="configuration">

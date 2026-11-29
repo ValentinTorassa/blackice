@@ -8,7 +8,8 @@ any app, and has three modes:
 - `ask` holds any connection no rule covers until you, or an agent such as Claude Code or
   [fx](https://github.com/vercel-labs/fx), approve or deny it.
 
-A menu bar icon shows the mode and what waits. Starting, stopping, switching modes and answering take Touch ID.
+A menu bar icon shows the mode and what waits. In any mode, `blackice run --log -- COMMAND` logs what one command,
+and every program it starts, connects to. Starting, stopping, switching modes and answering take Touch ID.
 
 Docs: [blackice-macos.vercel.app](https://blackice-macos.vercel.app)
 
@@ -55,8 +56,9 @@ $ blackice run --log -- claude
 ```
 
 runs claude in your terminal and logs every connection it opens, and those of every program it starts, with the host,
-to `~/Library/Logs/blackice/runs/`. When it ends, the hosts are summed up. The run changes no verdict, and it is a log,
-not a sandbox: work handed to another process is not in it. The [CLI docs](https://blackice-macos.vercel.app/docs/cli#one-commands-connections)
+to `~/Library/Logs/blackice/runs/`. While it runs, `blackice status` and the menu bar list it, with its log, which
+`tail -f` follows; when it ends, the hosts are summed up. It works in any mode and takes no Touch ID: the run changes
+no verdict. It is a log, not a sandbox: work handed to another process is not in it. The [CLI docs](https://blackice-macos.vercel.app/docs/cli#one-commands-connections)
 have what each line holds and what the run leaves out.
 
 ## Safety approach

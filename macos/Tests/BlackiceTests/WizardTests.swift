@@ -929,11 +929,11 @@ struct ReportTests {
         #expect(CLI.answererRefusal(.agent(.fx), config: two.config) == nil && CLI.answererRefusal(.you, config: two.config) == nil)
 
         let first = CLI.firstStartLines(try snapshot(.acceptAll), daemonRunning: false)
-        #expect(first.contains("  blackice mode ask          hold what no rule covers until you or an agent answers"))
+        #expect(first.contains("  blackice mode ask            hold what no rule covers until you or an agent answers"))
         #expect(CLI.firstStartLines(try snapshot(.ask, withHook), daemonRunning: false)
-            .contains("  blackice agent install     run your hooks"))
+            .contains("  blackice agent install       run your hooks"))
         let ask = CLI.firstStartLines(try snapshot(.ask), daemonRunning: false)
-        #expect(ask.contains("  blackice agent connect fx  let fx answer"))
+        #expect(ask.contains("  blackice agent connect fx    let fx answer"))
         #expect(!CLI.firstStartLines(try snapshot(.ask, withHook), daemonRunning: false).contains { $0.contains("agent connect") })
     }
 

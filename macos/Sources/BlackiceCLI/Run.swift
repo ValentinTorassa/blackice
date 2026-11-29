@@ -12,12 +12,13 @@ import BlackiceCore
 /// The extension's side of a run, as `blackice run` uses it. NESystemControl passes one over XPC,
 /// tests their own.
 public struct RunChannel {
-    public let start: (Int32) throws -> RunReply
+    /// RunRequest.start, with the command's PID, its name and the log's file name.
+    public let start: (RunRequest) throws -> RunReply
     /// The run, and the last `seq` read.
     public let read: (UInt64, UInt64) throws -> RunReply
     public let end: (UInt64) -> Void
 
-    public init(start: @escaping (Int32) throws -> RunReply, read: @escaping (UInt64, UInt64) throws -> RunReply,
+    public init(start: @escaping (RunRequest) throws -> RunReply, read: @escaping (UInt64, UInt64) throws -> RunReply,
                 end: @escaping (UInt64) -> Void) {
         self.start = start
         self.read = read
@@ -72,7 +73,10 @@ public enum RunCommand {
         }
         let scope: UInt64
         do {
-            let reply = try channel.start(pid)
+            // The name and the file, for `blackice status` and the menu while the run is on.
+            let file = (log.path as NSString).lastPathComponent
+            let reply = try channel.start(.start(pid: pid, name: RunSummary.name(program: program),
+                                                 log: RunSummary.isLogName(file) ? file : nil))
             guard reply.status == .ok, let started = reply.scope else { throw RunStartRefused(message: reply.message) }
             scope = started
         } catch {
@@ -183,9 +187,7 @@ final class RunLogFile {
         stamp.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
     }
 
-    static func folder(home: URL) -> URL {
-        DaemonPaths.logDirectory(home: home).appendingPathComponent("runs", isDirectory: true)
-    }
+    static func folder(home: URL) -> URL { DaemonPaths.runLogDirectory(home: home) }
 
     /// The program's name in the file name: letters, digits, '.', '-' and '_', at most 40.
     static func fileName(program: String, now: Date, attempt: Int) -> String {

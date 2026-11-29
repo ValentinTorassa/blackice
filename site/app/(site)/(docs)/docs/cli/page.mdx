@@ -10,7 +10,7 @@ The commands. `blackice help COMMAND`, or `blackice COMMAND --help`, shows a com
 | --- | --- |
 | `blackice start [--config PATH]` | Start filtering with `~/.config/blackice/blackice.toml`, or PATH, asking a few questions first when there is no file. Run it again after editing the file or upgrading. A mode or answerer switched since the last start stays while the file is unchanged. |
 | `blackice stop` | Stop filtering and remove the network extension. Approvals are kept for the time they have left. To take them back, do it while blackice is on: `blackice deny` for one, `blackice deny --all` for all of them. |
-| `blackice status` | The mode, who answers, what waits, the denials of the last 10 minutes, the rules, the approvals and the timeout. |
+| `blackice status` | The mode, who answers, what waits, the denials of the last 10 minutes, your runs of `blackice run --log` that are on, the rules, the approvals and the timeout. |
 | `blackice mode accept-all \| ask \| block-all [--agent NAME]` | Switch the mode. `--agent` picks who answers in ask mode: `fx`, `claude-code`, `codex`, `opencode` or `you`; its hook must be in `blackice.toml`. Connections that wait go on if the new mode lets them through, and are dropped otherwise. |
 | `blackice pending` | What waits, then the denials of the last 10 minutes, whose connections are dropped without asking, each with the `blackice approve` line that lets it through (one per app for the denials), then the approvals, with the time each has left. |
 | `blackice approve --app ID [--team TEAM] --host HOST… [--for 1h] [--script PATH \| --save]` | Let one app reach one or more hosts, and its waiting connections through, with one Touch ID. Repeat `--host` for up to 16 hosts. `--for` takes seconds, minutes or hours (`30s`, `10m`, `1h`), at most 24 hours; 1 hour by default. For an interpreter, `--script` approves only the script it runs, as `pending` shows it; without it, every script. With `--save`, also add a lasting `[[allow]]` rule for them to `blackice.toml` (or `--config PATH`); it counts from the next `blackice start`. |
@@ -37,6 +37,14 @@ An interpreter's answers are bound to its script. When an agent approves python 
 
 Each line of the log is one decision the filter logged for a connection of the run: `ts`, `pid`, `process`, `app` (the code signature, as `pending` names it), `verdict`, `reason`, `host`, `names`, `ip`, `port`, `proto`, `loopback`, `mode`, `seq` and `flow`, which ties together the lines of one connection: in ask mode it waits (`ask`), then goes through or is dropped. `host` is the TLS server name, the name the app connected to, or the one name a DNS answer gave the address; `names` lists every name the answers gave it, several for a shared address. In accept-all, while a run is on, blackice reads the system resolver's answers as it does in the other modes, so that a connection made by address carries the name it was looked up for.
 
-A run is a log, not a sandbox. Not in it: work handed to another process (launchd, `open`, a service over XPC), a program whose parents all exited before blackice saw it, the system resolver's own lookups, and inbound connections. `run` exits with the command's status, 127 when it cannot be started, and 69 when blackice is off or the filter did not start the run, in which case the command does not run.
+While a run is on, `blackice status` lists it, with the line that follows its log as it grows:
+
+```console
+  logging    claude (pid 4242) since 14:02, 68 connections: tail -f ~/Library/Logs/blackice/runs/20261129-140210-claude.jsonl
+```
+
+The menu bar lists it under Logging; choosing it shows the log in Finder. The connections are counted as the summary at the end counts them: once each, when it goes through or is dropped, and not those to this Mac. Each log is yours alone (0600, in a 0700 folder), and stays until you remove it: `rm -rf ~/Library/Logs/blackice/runs`.
+
+A run is a log, not a sandbox. Not in it: work handed to another process (launchd, `open`, a service over XPC), a program whose parents all exited before blackice saw it, the system resolver's own lookups, and inbound connections. `run` exits with the command's status, 127 when it cannot be started, and 69 when blackice is off, an upgrade is not finished (`blackice start` finishes it), or the filter did not start the run, in which case the command does not run.
 
 Exit statuses: 0 done, 64 a usage error, 65 an invalid `blackice.toml`, 66 no file to read, 69 not the signed Blackice.app, or the filter did not answer, 70 a macOS request failed, 73 `init` found a file already there, 75 run it again (after restarting the Mac, when blackice says so), 77 Touch ID cancelled, 130 a setup stopped by Control-C.

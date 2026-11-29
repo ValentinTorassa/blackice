@@ -768,9 +768,11 @@ final class FilterDataProvider: NEFilterDataProvider, FilterServiceHandler {
 
     func pendingReply() -> PendingReply {
         let now = Self.now
+        // Read before the ask lock, so the two locks are never held together here.
+        let running = runs.summaries()
         askLock.lock(); defer { askLock.unlock() }
         return PendingReply(events: ask.pending.summaries(now: now), approvals: ask.approvals.summaries(now: now),
-                            denials: ask.denials.summaries(now: now))
+                            denials: ask.denials.summaries(now: now), runs: running)
     }
 
     func answer(_ request: AnswerRequest) -> AnswerReply {

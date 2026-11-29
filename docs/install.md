@@ -124,13 +124,17 @@ After editing `blackice.toml`, run `blackice start` again to load it (Touch ID).
 - `blackice approve --app ID --host HOST --for 1h` and `blackice deny --app ID --host HOST`: answer (Touch ID).
 - `blackice report`: what the filter dropped in the last hour, by reason and app. In accept-all it also lists what ask
   mode would have held: give those apps rules before you switch to ask.
+- `blackice run --log -- claude`: run a command and log every connection it opens, and those of every program it
+  starts, with the host, to `~/Library/Logs/blackice/runs/`; the hosts are summed up when it ends. In any mode, with
+  no Touch ID: the run changes no verdict. While it runs, `blackice status` lists it with the `tail -f` line for its log.
 
 ### The menu bar
 
 `blackice start` shows blackice in the menu bar, as do `blackice menu` and opening Blackice.app. `blackice menu
 --login on` also opens it at each login, and `--login off` stops that. The mark is full in ask and block-all and dimmed otherwise, with the number of
 connections that wait. From the menu you can allow a waiting connection for 10 minutes or an hour, deny it, switch the
-mode and who answers, and stop filtering, each with Touch ID. Quit Menu leaves the filter running.
+mode and who answers, and stop filtering, each with Touch ID. While `blackice run --log` logs a command, the menu lists
+it under Logging with its connections so far; choosing it shows the log in Finder. Quit Menu leaves the filter running.
 
 ### "Bad file descriptor"
 
@@ -185,7 +189,7 @@ $ blackice start
 
 `start` waits for the new extension and loads your configuration into it (Touch ID). Until then no hook runs: the new
 build's daemon reaches only the new build's extension, so it restarts every 10 s, and `daemon.err.log` says to run
-`blackice start`. If `start` exits with status 75, restart the Mac and run it again. An open menu bar app reopens by
+`blackice start`; so does `blackice run`, before it starts the command. If `start` exits with status 75, restart the Mac and run it again. An open menu bar app reopens by
 itself after the install script. After `brew upgrade` it quits and `start` opens it again: up to 1.1.0 it opened the
 new app itself, before macOS had checked it, and macOS then killed it together with any `blackice` command started in
 that moment. If the first command after a `brew upgrade` from 1.1.0 or earlier ends with `Killed: 9`, run it again.
@@ -221,8 +225,8 @@ Quit the menu first if it is open. `stop` asks for Touch ID and removes the filt
 you to confirm removing the extension in a dialog of its own. It needs no network. With Homebrew, run
 `brew uninstall --cask blackice` in place of `rm`, after `blackice stop`: Homebrew cannot remove the extension. Removing
 the app needs App Management for Terminal (System Settings → Privacy & Security → App Management).
-`systemextensionsctl list` may show the extension waiting to uninstall until the next restart. Your settings and logs
-stay; to remove them too: `rm -rf ~/.config/blackice ~/Library/Logs/blackice`. `~/.config/blackice/agent` holds the
+`systemextensionsctl list` may show the extension waiting to uninstall until the next restart. Your settings and logs,
+the logs of `blackice run` included, stay; to remove them too: `rm -rf ~/.config/blackice ~/Library/Logs/blackice`. `~/.config/blackice/agent` holds the
 agents' homes, with the sign-ins of fx, Codex and opencode as files; Claude Code keeps its sign-in in the keychain.
 `brew uninstall --zap --cask blackice` removes `~/.config/blackice/agent` and `~/Library/Logs/blackice` and keeps
 `blackice.toml`.

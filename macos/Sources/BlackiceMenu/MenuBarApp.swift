@@ -506,6 +506,9 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         switch command {
         case .stop: afterMenuCloses { [weak self] in self?.change(failure: "blackice did not stop") { $0.stop() } }
         case .quit: NSApp.terminate(nil)
+        case .showLog(let name):
+            guard RunSummary.isLogName(name), let home = try? UserAccount.current().homeURL else { return }
+            NSWorkspace.shared.activateFileViewerSelecting([DaemonPaths.runLogDirectory(home: home).appendingPathComponent(name)])
         }
     }
 

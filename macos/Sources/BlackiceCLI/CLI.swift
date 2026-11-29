@@ -168,7 +168,9 @@ public enum CLI {
                   "no file there yet, it asks a few questions first. A mode or answerer switched",
                   "with blackice mode or the menu since the last start stays while the file is",
                   "unchanged."],
-        "status": ["Usage: blackice status", "", "What blackice is doing: its mode, who answers and what waits."],
+        "status": ["Usage: blackice status", "",
+                   "What blackice is doing: its mode, who answers, what waits, and the commands",
+                   "blackice run --log is logging, each with the tail -f line for its log."],
         "mode": ["Usage: blackice mode accept-all|ask|block-all [--agent NAME]", "",
                  "How blackice treats new connections (Touch ID):",
                  "  accept-all     every connection goes through and is logged",
@@ -552,6 +554,13 @@ public enum CLI {
                                              interaction: interaction, machine: agents, stdout: stdout, stderr: stderr,
                                              heading: "4 · Connect \(agent)", fromFirstStart: true)
                 if connected == ExitCode.success {
+                    // Where to go next, as a first start with no agent ends. The setup loaded the
+                    // file with the agent's hook, and started the daemon that runs it.
+                    if case .success(let final) = loadConfig(path, readFile: readFile, stderr: { _ in }) {
+                        let example = AgentProfile.known.first(where: { $0.name == agent })?.executable ?? "claude"
+                        nextLines(mode: system.runningMode() ?? final.config.mode, config: final.config, daemonRunning: true,
+                                  example: example).forEach(stdout)
+                    }
                     offerMenuBar(menuBar, interaction: interaction, stdout: stdout, stderr: stderr)
                 }
                 return connected

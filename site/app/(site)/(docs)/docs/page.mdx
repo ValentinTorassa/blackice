@@ -10,6 +10,8 @@ blackice is an application firewall for macOS, run from the command line. It see
 - `ask` holds a connection that no rule covers until you or an agent answers. No answer in time means it is dropped.
 - `block-all` lets through only what your rules allow.
 
+In any mode, `blackice run --log -- COMMAND` logs what one command, and every program it starts, connects to: see [One command's connections](/docs/cli#one-commands-connections).
+
 <Status />
 
 [Install](/docs/install) has the steps.

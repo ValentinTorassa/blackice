@@ -502,6 +502,12 @@ public final class NESystemControl: SystemControlling {
             output.stderr("blackice is off, so nothing would log the connections. Start it with: blackice start")
             return ExitCode.unavailable
         }
+        // After an upgrade and before `blackice start`, macOS still runs the old build's extension,
+        // which this build cannot reach: say what finishes the upgrade before the command starts.
+        if let upgrade = Self.unreachableUpgrade() {
+            output.stderr("blackice run: cannot reach blackice's filter. " + upgrade.hint)
+            return ExitCode.unavailable
+        }
         let client: FilterClient
         do {
             client = try FilterClient(teamID: teamID)
@@ -509,7 +515,7 @@ public final class NESystemControl: SystemControlling {
             output.stderr("Cannot reach blackice's filter (\(error)). Is it on? blackice status")
             return ExitCode.unavailable
         }
-        let channel = RunChannel(start: { try client.run(.start(pid: $0)) },
+        let channel = RunChannel(start: { try client.run($0) },
                                  read: { try client.run(.read(scope: $0, after: $1)) },
                                  end: { _ = try? client.run(.end(scope: $0)) })
         let home = (try? UserAccount.current())?.homeURL ?? URL(fileURLWithPath: NSHomeDirectory())

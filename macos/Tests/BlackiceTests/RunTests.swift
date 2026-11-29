@@ -122,6 +122,30 @@ struct RunScopesTests {
         #expect(runs.attribute(pid: 12345, flow: flow, process: nil, table: processes.table) == nil)
     }
 
+    @Test func aRunIsSummedUpForStatusAndTheMenu() throws {
+        let processes = tree()
+        let runs = RunScopes()
+        let started = Date(timeIntervalSince1970: 1_795_900_000)
+        let scope = try #require(runs.handle(.start(pid: 300, name: "claude", log: "20261129-001931-claude.jsonl"), peer: peer,
+                                             table: processes.table, now: started).scope)
+        let tag = RunTag(scope: scope, pid: 300, flow: UUID(), process: nil)
+        let held = UUID().uuidString
+        // A held flow counts once, when it is answered; one to this Mac is not counted, as the
+        // summary at the end counts neither.
+        runs.record(tag) { record($0, flow: held, verdict: "hold") }
+        runs.record(tag) { record($0, flow: held, verdict: "ask") }
+        runs.record(tag) { record($0, flow: held, verdict: "drop") }
+        runs.record(tag) { record($0) }
+        runs.record(tag) { record($0, host: nil, ip: "127.0.0.1", loopback: true) }
+        #expect(runs.summaries() == [RunSummary(pid: 300, uid: 501, name: "claude", log: "20261129-001931-claude.jsonl",
+                                                started: 1_795_900_000, connections: 2)])
+        // Read records stay counted.
+        _ = runs.handle(.read(scope: scope, after: 5), peer: peer, table: processes.table)
+        #expect(runs.summaries().first?.connections == 2)
+        runs.end(owner: peer.owner)
+        #expect(runs.summaries().isEmpty)
+    }
+
     @Test func aPIDTakenAgainIsAnotherProcess() throws {
         let processes = tree()
         let runs = RunScopes()
@@ -268,6 +292,46 @@ struct RunMessagesTests {
         #expect(throws: (any Error).self) { try Messages.decode(RunRequest.self, from: mixed) }
     }
 
+    @Test func aStartNamesTheCommandAndItsLogAndNothingElseDoes() throws {
+        let start = RunRequest.start(pid: 300, name: "claude", log: "20261129-001931-claude.jsonl")
+        #expect(try Messages.decode(RunRequest.self, from: Messages.encode(start)) == start)
+        for bad in [["name": "a/b"], ["name": ""], ["name": "x\u{1B}[2J"], ["name": String(repeating: "n", count: 65)],
+                    ["log": "../events.jsonl"], ["log": ".hidden.jsonl"], ["log": "run.txt"], ["log": "a b.jsonl"]] {
+            var object: [String: Any] = ["version": Messages.version, "action": "start", "pid": 300]
+            object.merge(bad) { $1 }
+            let data = try JSONSerialization.data(withJSONObject: object)
+            #expect(throws: (any Error).self) { try Messages.decode(RunRequest.self, from: data) }
+        }
+        let named = try JSONSerialization.data(withJSONObject: ["version": Messages.version, "action": "read", "scope": 1,
+                                                                "after": 0, "name": "claude"])
+        #expect(throws: (any Error).self) { try Messages.decode(RunRequest.self, from: named) }
+    }
+
+    @Test func theNameIsTheCommandsLastPathComponentMadeSafe() {
+        #expect(RunSummary.name(program: "claude") == "claude")
+        #expect(RunSummary.name(program: "/opt/homebrew/bin/npm") == "npm")
+        #expect(RunSummary.name(program: "./x\u{1B}y") == "x?y")
+        #expect(RunSummary.name(program: "/") == nil)
+        #expect(RunSummary.name(program: String(repeating: "é", count: 40))?.utf8.count == 64)
+    }
+
+    @Test func thePendingReplyListsTheRuns() throws {
+        let run = RunSummary(pid: 300, uid: 501, name: "claude", log: "20261129-001931-claude.jsonl", started: 1_795_900_000,
+                             connections: 68)
+        let reply = PendingReply(events: [], approvals: [], runs: [run])
+        #expect(try Messages.decode(PendingReply.self, from: Messages.encode(reply)) == reply)
+        #expect(reply.deciding(with: nil).runs == [run])
+        let many = PendingReply(events: [], approvals: [], runs: Array(repeating: run, count: RunScopes.maximumRuns + 1))
+        #expect(throws: (any Error).self) { try Messages.decode(PendingReply.self, from: Messages.encode(many)) }
+        let odd = PendingReply(events: [], approvals: [], runs: [RunSummary(pid: 300, uid: 501, name: nil, log: "../x.jsonl",
+                                                                            started: 0, connections: 0)])
+        #expect(throws: (any Error).self) { try Messages.decode(PendingReply.self, from: Messages.encode(odd)) }
+        // The longest summaries fit.
+        let long = RunSummary(pid: Int32.max, uid: UInt32.max, name: String(repeating: "\"", count: 64),
+                              log: String(repeating: "9", count: 90) + ".jsonl", started: 1e12, connections: Int.max)
+        #expect(try JSONEncoder().encode(long).count <= RunSummary.maximumBytes)
+    }
+
     @Test func repliesAreChecked() throws {
         let reply = RunReply(status: .ok, reason: "read", scope: 1, records: [record(1), record(2)], lost: 0)
         #expect(try Messages.decode(RunReply.self, from: Messages.encode(reply)) == reply)
@@ -328,6 +392,39 @@ struct RunCommandTests {
     }
 }
 
+struct RunStatusTests {
+    private let run = RunSummary(pid: 4242, uid: 501, name: "claude", log: "20261129-140210-claude.jsonl",
+                                 started: 1_795_900_000, connections: 68)
+
+    @Test func statusSaysWhichRunsAreOnAndHowToFollowThem() throws {
+        let configuration = try ProviderConfiguration(generation: 1, mode: .acceptAll, configText: "mode = 'accept-all'\n")
+        let other = RunSummary(pid: 5000, uid: 502, name: "npm", log: nil, started: 1_795_900_000, connections: 1)
+        let anonymous = RunSummary(pid: 4300, uid: 501, name: nil, log: nil, started: 1_795_900_000, connections: 1)
+        let report = StatusReport(filter: .on(configuration), daemonRunning: true,
+                                  pending: PendingReply(events: [], approvals: [], runs: [run, other, anonymous]))
+        let utc = try #require(TimeZone(identifier: "UTC"))
+        let lines = CLI.statusLines(report, now: Date(timeIntervalSince1970: 1_795_900_600), timeZone: utc, uid: 501)
+        #expect(lines.contains("  logging    claude (pid 4242) since 21:06, 68 connections: " +
+                               "tail -f ~/Library/Logs/blackice/runs/20261129-140210-claude.jsonl"))
+        #expect(lines.contains("  logging    a command (pid 4300) since 21:06, 1 connection"))
+        // Another user's run is in their home, not this one's.
+        #expect(!lines.contains { $0.contains("npm") })
+    }
+
+    @Test func theFirstStartOffersARunInEveryMode() throws {
+        for mode in [Mode.acceptAll, .ask, .blockAll] {
+            let lines = CLI.nextLines(mode: mode, config: try BlackiceConfig(text: "mode = '\(mode.rawValue)'\n"), daemonRunning: true)
+            #expect(lines.contains("  blackice run --log -- claude see what one command, and all it starts, connects to"))
+            #expect(lines.last == "  Docs: https://blackice-macos.vercel.app/docs")
+        }
+        // After an agent's setup, with the agent's own command, and the rows still line up.
+        let opencode = CLI.nextLines(mode: .ask, config: try BlackiceConfig(text: "mode = 'ask'\n"), daemonRunning: true,
+                                     example: "opencode")
+        #expect(opencode.contains("  blackice status                what blackice is doing"))
+        #expect(opencode.contains("  blackice run --log -- opencode see what one command, and all it starts, connects to"))
+    }
+}
+
 /// A temporary home for the log.
 private func temporaryHome() throws -> URL {
     let url = FileManager.default.temporaryDirectory.appendingPathComponent("blackice-run-\(UUID().uuidString)")
@@ -343,7 +440,9 @@ extension InterruptsTests {
         defer { try? FileManager.default.removeItem(at: home) }
         let marker = home.appendingPathComponent("ran")
         let state = ChannelState()
-        let channel = RunChannel(start: { pid in
+        let channel = RunChannel(start: { request in
+            let pid = request.pid ?? 0
+            state.set(name: request.name, log: request.log)
             // Still suspended, and blackice's own child.
             var info = proc_bsdinfo()
             let size = Int32(MemoryLayout<proc_bsdinfo>.size)
@@ -367,6 +466,8 @@ extension InterruptsTests {
         let folder = RunLogFile.folder(home: home)
         let files = try FileManager.default.contentsOfDirectory(atPath: folder.path)
         #expect(files.count == 1 && files.first?.hasSuffix("-sh.jsonl") == true)
+        // The run carries the command's name and the log's file name, for status and the menu.
+        #expect(state.name == "sh" && state.log == files.first)
         let text = try String(contentsOf: folder.appendingPathComponent(files[0]), encoding: .utf8)
         let lines = text.split(separator: "\n")
         #expect(lines.count == 2)
@@ -411,8 +512,13 @@ private final class ChannelState: @unchecked Sendable {
     private var _parent: Int32 = 0
     private var _markerBefore = true
     private var _ended: UInt64?
+    private var _name: String?
+    private var _log: String?
 
     func set(stopped: Bool, parent: Int32) { lock.lock(); _stopped = stopped; _parent = parent; lock.unlock() }
+    func set(name: String?, log: String?) { lock.lock(); _name = name; _log = log; lock.unlock() }
+    var name: String? { lock.lock(); defer { lock.unlock() }; return _name }
+    var log: String? { lock.lock(); defer { lock.unlock() }; return _log }
     func set(markerBefore: Bool) { lock.lock(); _markerBefore = markerBefore; lock.unlock() }
     func set(ended: UInt64) { lock.lock(); _ended = ended; lock.unlock() }
     var stopped: Bool { lock.lock(); defer { lock.unlock() }; return _stopped }

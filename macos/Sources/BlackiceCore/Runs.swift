@@ -266,21 +266,30 @@ public struct RunRequest: CheckedMessage, Equatable {
     public let action: Action
     /// start: the command's PID, a child of the process that sends the request.
     public let pid: Int32?
+    /// start: the command's name as it was typed ("claude"), which `blackice status` and the menu
+    /// show while the run is on (RunSummary).
+    public let name: String?
+    /// start: the name of the file in ~/Library/Logs/blackice/runs/ the CLI writes the run to.
+    public let log: String?
     /// read and end: the run that start returned.
     public let scope: UInt64?
     /// read: the last `seq` the CLI has; the records after it come back, and those up to it are
     /// let go.
     public let after: UInt64?
 
-    private init(action: Action, pid: Int32?, scope: UInt64?, after: UInt64?) {
+    private init(action: Action, pid: Int32?, name: String? = nil, log: String? = nil, scope: UInt64?, after: UInt64?) {
         version = Messages.version
         self.action = action
         self.pid = pid
+        self.name = name
+        self.log = log
         self.scope = scope
         self.after = after
     }
 
-    public static func start(pid: Int32) -> RunRequest { RunRequest(action: .start, pid: pid, scope: nil, after: nil) }
+    public static func start(pid: Int32, name: String? = nil, log: String? = nil) -> RunRequest {
+        RunRequest(action: .start, pid: pid, name: name, log: log, scope: nil, after: nil)
+    }
     public static func read(scope: UInt64, after: UInt64) -> RunRequest { RunRequest(action: .read, pid: nil, scope: scope, after: after) }
     public static func end(scope: UInt64) -> RunRequest { RunRequest(action: .end, pid: nil, scope: scope, after: nil) }
 
@@ -288,10 +297,77 @@ public struct RunRequest: CheckedMessage, Equatable {
         switch action {
         case .start:
             guard let pid, pid > 1, scope == nil, after == nil else { throw MessageError("start", "takes one pid") }
+            guard name.map(RunSummary.isName) ?? true else { throw MessageError("name", "must be a short name with no control characters") }
+            guard log.map(RunSummary.isLogName) ?? true else { throw MessageError("log", "must be the name of a run's log file") }
         case .read:
-            guard pid == nil, scope != nil, after != nil else { throw MessageError("read", "takes a scope and after") }
+            guard pid == nil, name == nil, log == nil, scope != nil, after != nil else {
+                throw MessageError("read", "takes a scope and after")
+            }
         case .end:
-            guard pid == nil, scope != nil, after == nil else { throw MessageError("end", "takes a scope") }
+            guard pid == nil, name == nil, log == nil, scope != nil, after == nil else { throw MessageError("end", "takes a scope") }
+        }
+    }
+}
+
+/// A run that is on, as the pending reply lists it for `blackice status` and the menu. The name and
+/// the log's file name are the CLI's, checked; the rest is the extension's own.
+public struct RunSummary: Codable, Equatable, Sendable {
+    /// The most bytes one summary takes once encoded: the name at most 64, escaped, the log's file
+    /// name at most 96, and the numbers and keys.
+    public static let maximumBytes = 1024
+
+    /// The command's PID.
+    public let pid: Int32
+    /// The user it runs as: status and the menu show a person their own runs, whose logs are in
+    /// their home.
+    public let uid: UInt32
+    /// The command's name as it was typed; nil when the CLI sent none.
+    public let name: String?
+    /// The log's file name in ~/Library/Logs/blackice/runs/; nil when the CLI sent none.
+    public let log: String?
+    /// When the run started, in seconds since 1970.
+    public let started: Double
+    /// Its connections let through or dropped, to hosts other than this Mac, as the CLI's summary
+    /// counts them at the end; one that waits for an answer counts once it is answered.
+    public let connections: Int
+
+    public init(pid: Int32, uid: UInt32, name: String?, log: String?, started: Double, connections: Int) {
+        self.pid = pid
+        self.uid = uid
+        self.name = name
+        self.log = log
+        self.started = started
+        self.connections = connections
+    }
+
+    /// A command's name as a run carries it: at most 64 bytes, no control character and no '/'.
+    /// Shown, it is made safe for the terminal or the menu like any other name.
+    public static func isName(_ text: String) -> Bool {
+        !text.isEmpty && text.utf8.count <= 64 && !text.contains("/")
+            && !text.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7F })
+    }
+
+    /// The name a run carries for the command `program`: its last path component, with control
+    /// characters as '?', cut to 64 bytes; nil when nothing is left.
+    public static func name(program: String) -> String? {
+        let base = (program as NSString).lastPathComponent.replacingOccurrences(of: "/", with: "")
+        let name = RunRecord.printable(base, bytes: 64)
+        return isName(name) ? name : nil
+    }
+
+    /// A run's log file name, as the CLI makes them ("20261129-001931-claude.jsonl"): ASCII letters,
+    /// digits, '.', '-' and '_', at most 96 bytes, ending in .jsonl and not starting with a dot.
+    public static func isLogName(_ text: String) -> Bool {
+        text.utf8.count <= 96 && text.hasSuffix(".jsonl") && !text.hasPrefix(".")
+            && text.utf8.allSatisfy { byte in
+                (48...57).contains(byte) || (65...90).contains(byte) || (97...122).contains(byte) || [45, 46, 95].contains(byte)
+            }
+    }
+
+    func validate() throws {
+        guard pid > 1, started.isFinite, started >= 0, connections >= 0,
+              name.map(Self.isName) ?? true, log.map(Self.isLogName) ?? true else {
+            throw MessageError("runs", "has an invalid entry")
         }
     }
 }
@@ -359,12 +435,19 @@ public final class RunScopes: @unchecked Sendable {
         let id: UInt64
         let owner: ObjectIdentifier
         let root: ProcessKey
+        let uid: UInt32
+        /// The command's name and the log's file name, from the CLI, for RunSummary.
+        let name: String?
+        let log: String?
+        let started: Double
         /// Processes seen in the tree under `root`, kept while they live, so that a process whose
         /// parent exited (and that launchd took over) stays in the run.
         var members: Set<ProcessKey> = []
         var records: [RunRecord] = []
         var nextSeq: UInt64 = 1
         var lost = 0
+        /// RunSummary.connections.
+        var connections = 0
     }
 
     private let lock = NSLock()
@@ -385,10 +468,10 @@ public final class RunScopes: @unchecked Sendable {
     }
 
     /// A request from the CLI, checked against who sent it.
-    public func handle(_ request: RunRequest, peer: RunPeer, table: ProcessTable) -> RunReply {
+    public func handle(_ request: RunRequest, peer: RunPeer, table: ProcessTable, now: Date = Date()) -> RunReply {
         switch request.action {
         case .start:
-            return start(pid: request.pid ?? 0, peer: peer, table: table)
+            return start(pid: request.pid ?? 0, name: request.name, log: request.log, peer: peer, table: table, now: now)
         case .read:
             return read(request.scope ?? 0, owner: peer.owner, after: request.after ?? 0)
         case .end:
@@ -401,7 +484,8 @@ public final class RunScopes: @unchecked Sendable {
     /// A run rooted at `pid`, which must be the sender's own child, run by the same user: a process
     /// cannot have another's connections logged. The CLI starts the command suspended and asks
     /// before it lets it run.
-    func start(pid: Int32, peer: RunPeer, table: ProcessTable) -> RunReply {
+    func start(pid: Int32, name: String? = nil, log: String? = nil, peer: RunPeer, table: ProcessTable,
+               now: Date = Date()) -> RunReply {
         guard let entry = table.entry(pid) else { return .refused("no_process", "process \(pid) is not running") }
         guard entry.parent == peer.pid else {
             return .refused("not_your_child", "process \(pid) was not started by the process asking")
@@ -416,8 +500,19 @@ public final class RunScopes: @unchecked Sendable {
         }
         let id = nextID
         nextID += 1
-        scopes[id] = Scope(id: id, owner: peer.owner, root: entry.key)
+        scopes[id] = Scope(id: id, owner: peer.owner, root: entry.key, uid: entry.uid, name: name, log: log,
+                           started: now.timeIntervalSince1970)
         return RunReply(status: .ok, reason: "started", scope: id)
+    }
+
+    /// The runs that are on, the earliest first, for the pending reply.
+    public func summaries() -> [RunSummary] {
+        lock.lock(); defer { lock.unlock() }
+        return scopes.keys.sorted().compactMap { id in
+            guard let scope = scopes[id] else { return nil }
+            return RunSummary(pid: scope.root.pid, uid: scope.uid, name: scope.name, log: scope.log, started: scope.started,
+                              connections: scope.connections)
+        }
     }
 
     /// The records after `after`, at most RunReply.maximumRecords; those up to `after` are let go.
@@ -514,7 +609,11 @@ public final class RunScopes: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         guard let seq = scopes[tag.scope]?.nextSeq else { return }
         scopes[tag.scope]?.nextSeq = seq + 1
-        scopes[tag.scope]?.records.append(make(seq))
+        let record = make(seq)
+        scopes[tag.scope]?.records.append(record)
+        // A flow's last line is the one that lets it through or drops it; a held flow's earlier
+        // lines (hold, resolve, ask) do not count it again.
+        if record.verdict == "allow" || record.verdict == "drop", !record.loopback { scopes[tag.scope]?.connections += 1 }
         // Cut in steps, not one record at a time: removeFirst moves the whole array.
         if let count = scopes[tag.scope]?.records.count, count > Self.capacity + 1_000 {
             let over = count - Self.capacity

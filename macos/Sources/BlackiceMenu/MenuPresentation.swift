@@ -79,6 +79,8 @@ public struct RecentLine: Equatable, Sendable {
 
 public enum MenuCommand: Equatable, Sendable {
     case stop, quit
+    /// Shows a run's log in Finder: its file name in ~/Library/Logs/blackice/runs/.
+    case showLog(String)
 }
 
 /// An answer from a waiting connection's submenu: what `blackice approve --for` or `blackice deny`
@@ -120,14 +122,17 @@ public struct MenuContext: Equatable, Sendable {
     public var hookRefusedForHome: Bool
     /// Hooks that ran and gave no answer, `FailingHooks.threshold` or more in a row.
     public var failingHooks: FailingHooks?
+    /// The user the menu runs for: it lists that user's runs, whose logs are in their home.
+    public var uid: UInt32
 
     public init(version: String?, recent: [RecentDecision] = [], hookRefused: Date? = nil, hookRefusedForHome: Bool = false,
-                failingHooks: FailingHooks? = nil) {
+                failingHooks: FailingHooks? = nil, uid: UInt32 = getuid()) {
         self.version = version
         self.recent = recent
         self.hookRefused = hookRefused
         self.hookRefusedForHome = hookRefusedForHome
         self.failingHooks = failingHooks
+        self.uid = uid
     }
 }
 
@@ -244,6 +249,15 @@ public enum MenuPresentation {
         entries.append(MenuEntry(.title, key: "title", title: title))
         for (index, note) in notes.enumerated() { entries.append(MenuEntry(.note, key: "note.\(index)", title: note)) }
 
+        // The person's own `blackice run --log` runs, in any mode, and what each logged so far;
+        // choosing one shows its log in Finder.
+        let runs = snapshot.pending?.runs.filter { $0.uid == context.uid } ?? []
+        if !runs.isEmpty {
+            entries.append(MenuEntry(.separator, key: "runs.separator", title: ""))
+            entries.append(MenuEntry(.section, key: "runs.section", title: "Logging"))
+            for run in runs { entries.append(self.run(run)) }
+        }
+
         if let pending = snapshot.pending, !pending.events.isEmpty {
             entries.append(MenuEntry(.separator, key: "waiting.separator", title: ""))
             entries.append(MenuEntry(.section, key: "waiting.section", title: "Waiting"))
@@ -320,6 +334,16 @@ public enum MenuPresentation {
                          key: "waiting." + event.id,
                          title: "\(app) → " + (event.hostIsAddress ? event.hostAndPort : "\(MenuText.host(event.host)):\(event.port)"),
                          detail: "\(left)s", enabled: true)
+    }
+
+    /// A run on one line: "claude", and "68 connections", counted as its summary counts them at the
+    /// end. Choosing it shows the log in Finder; with no log named, it only informs.
+    static func run(_ run: RunSummary) -> MenuEntry {
+        let title = MenuText.clean(run.name ?? "pid \(run.pid)", limit: MenuText.lineLimit)
+        let detail = Describe.count(run.connections, "connection")
+        let key = "run.\(run.pid).\(Int(run.started))"
+        guard let log = run.log, RunSummary.isLogName(log) else { return MenuEntry(.note, key: key, title: title, detail: detail) }
+        return MenuEntry(.command(.showLog(log)), key: key, title: title, detail: detail, enabled: true)
     }
 
     /// One line: "Denied Python → oauth2.googleapis.com", and how long ago ("4m").

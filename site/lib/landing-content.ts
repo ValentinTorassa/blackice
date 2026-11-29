@@ -42,6 +42,23 @@ export const details = [
   'There is no window: a menu bar icon shows the mode and what waits.',
 ]
 
+/* `blackice run --log`, with what one run of Claude Code printed on the Mac
+   1.2.0 was tested on (29 November 2026, build 67, accept-all). */
+export const oneCommand = {
+  intro:
+    'In any mode, `blackice run --log -- COMMAND` runs a command in your terminal and logs every connection it opens, and those of every program it starts, with the host. It changes no verdict, and when the command ends, the hosts are summed up.',
+  command: 'blackice run --log -- claude',
+  example: `$ blackice run --log -- claude -p 'Reply with the single word: ok'
+blackice: logging what claude, and every program it starts, connects to, in ~/Library/Logs/blackice/runs/20261129-001943-claude.jsonl. In accept-all mode, as always, every connection goes through and is logged.
+ok
+blackice: claude exited with status 0: 68 connections to 4 hosts
+  mcp-proxy.anthropic.com               40  com.anthropic.claude-code
+  api.anthropic.com                     24  com.anthropic.claude-code
+  github.com:22                          2  com.apple.ssh
+  http-intake.logs.us5.datadoghq.com     2  com.anthropic.claude-code
+  Log: ~/Library/Logs/blackice/runs/20261129-001943-claude.jsonl`,
+}
+
 export const status = `${release.version} has run on one Mac, with macOS 27.0.1. It needs macOS 14.4 or later on Apple silicon.`
 
 export const install = {

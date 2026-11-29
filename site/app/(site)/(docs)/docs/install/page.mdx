@@ -95,10 +95,11 @@ After editing `blackice.toml`, run `blackice start` again to load it (Touch ID).
 - `blackice pending`: what waits, each with the `blackice approve` line that lets it through, then the approvals and the denials of the last 10 minutes.
 - `blackice approve --app ID --host HOST --for 1h` and `blackice deny --app ID --host HOST`: answer (Touch ID).
 - `blackice report`: what the filter dropped in the last hour, by reason and app. In accept-all it also lists what ask mode would have held: give those apps rules before you switch to ask.
+- `blackice run --log -- claude`: run a command and log every connection it opens, and those of every program it starts, with the host, to `~/Library/Logs/blackice/runs/`; the hosts are summed up when it ends. In any mode, with no Touch ID: the run changes no verdict. While it runs, `blackice status` lists it with the `tail -f` line for its log. See [One command's connections](/docs/cli#one-commands-connections).
 
 ### The menu bar
 
-`blackice start` shows blackice in the menu bar, as do `blackice menu` and opening Blackice.app. `blackice menu --login on` also opens it at each login, and `--login off` stops that. The mark is full in ask and block-all and dimmed otherwise, with the number of connections that wait. From the menu you can allow a waiting connection for 10 minutes or an hour, deny it, switch the mode and who answers, and stop filtering, each with Touch ID. Quit Menu leaves the filter running.
+`blackice start` shows blackice in the menu bar, as do `blackice menu` and opening Blackice.app. `blackice menu --login on` also opens it at each login, and `--login off` stops that. The mark is full in ask and block-all and dimmed otherwise, with the number of connections that wait. From the menu you can allow a waiting connection for 10 minutes or an hour, deny it, switch the mode and who answers, and stop filtering, each with Touch ID. While `blackice run --log` logs a command, the menu lists it under Logging with its connections so far; choosing it shows the log in Finder. Quit Menu leaves the filter running.
 
 ### "Bad file descriptor"
 
@@ -135,7 +136,7 @@ Upgrade the way you installed: `brew upgrade --cask blackice` for the cask (it s
 $ blackice start
 ```
 
-`start` waits for the new extension and loads your configuration into it (Touch ID). Until then no hook runs: the new build's daemon reaches only the new build's extension, so it restarts every 10 s, and `daemon.err.log` says to run `blackice start`. If `start` exits with status 75, restart the Mac and run it again. An open menu bar app reopens by itself. `brew upgrade` also removes the daemon's LaunchAgent; since 1.1.0 `start` loads it again when your configuration has hooks (up to 1.0.8, run `blackice agent install` after it).
+`start` waits for the new extension and loads your configuration into it (Touch ID). Until then no hook runs: the new build's daemon reaches only the new build's extension, so it restarts every 10 s, and `daemon.err.log` says to run `blackice start`; so does `blackice run`, before it starts the command. If `start` exits with status 75, restart the Mac and run it again. An open menu bar app reopens by itself. `brew upgrade` also removes the daemon's LaunchAgent; since 1.1.0 `start` loads it again when your configuration has hooks (up to 1.0.8, run `blackice agent install` after it).
 
 On macOS 27.0.1 the kernel can stay at one socket while it disconnects the old build's filter (4 to 116 s in seven upgrades), and a filter started meanwhile lets no new connection through. So `start` turns the old filter off, waits for the kernel, and then starts the new one. While it waits it sends an ICMP echo request to 127.0.0.1, which ends the wait at once when the socket is an ICMP one bound to no address; at a UDP socket it waits 90 s at most. Connections are not checked in those seconds, and `start` says so when the wait lasts over a second, with the app whose socket macOS waits on. If macOS is still at it after 90 s, `start` goes on, and it and `blackice status` (a `network` line) say that no new connection gets through until it is done. A `start` after a `stop` waits the same way.
 
@@ -148,7 +149,7 @@ $ blackice stop
 $ rm -rf /Applications/Blackice.app ~/.local/bin/blackice
 ```
 
-Quit the menu first if it is open. `stop` asks for Touch ID and removes the filter and its extension; macOS then asks you to confirm removing the extension in a dialog of its own. It needs no network. With Homebrew, run `brew uninstall --cask blackice` in place of `rm`, after `blackice stop`: Homebrew cannot remove the extension. Removing the app needs App Management for Terminal (System Settings → Privacy & Security → App Management). `systemextensionsctl list` may show the extension waiting to uninstall until the next restart. Your settings and logs stay; to remove them too: `rm -rf ~/.config/blackice ~/Library/Logs/blackice`.
+Quit the menu first if it is open. `stop` asks for Touch ID and removes the filter and its extension; macOS then asks you to confirm removing the extension in a dialog of its own. It needs no network. With Homebrew, run `brew uninstall --cask blackice` in place of `rm`, after `blackice stop`: Homebrew cannot remove the extension. Removing the app needs App Management for Terminal (System Settings → Privacy & Security → App Management). `systemextensionsctl list` may show the extension waiting to uninstall until the next restart. Your settings and logs, the logs of `blackice run` included, stay; to remove them too: `rm -rf ~/.config/blackice ~/Library/Logs/blackice`.
 
 ## Rollback
 

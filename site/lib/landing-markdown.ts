@@ -1,5 +1,5 @@
 import { demo } from '@/lib/demo'
-import { configExample, configIntro, details, hero, install, modes, status, steps } from '@/lib/landing-content'
+import { configExample, configIntro, details, hero, install, modes, oneCommand, status, steps } from '@/lib/landing-content'
 import { release } from '@/lib/release'
 import { canonicalSiteUrl, site } from '@/lib/site-metadata'
 
@@ -22,6 +22,14 @@ export function createLandingMarkdown(): string {
     '## Details',
     '',
     ...details.flatMap((paragraph) => [paragraph, '']),
+    '## One command',
+    '',
+    `${oneCommand.intro} The CLI docs say what each line of the log holds: ${canonicalSiteUrl}/docs/cli.md.`,
+    '',
+    '```console',
+    oneCommand.example,
+    '```',
+    '',
     '## Configuration',
     '',
     configIntro,
