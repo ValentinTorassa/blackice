@@ -249,15 +249,6 @@ public enum MenuPresentation {
         entries.append(MenuEntry(.title, key: "title", title: title))
         for (index, note) in notes.enumerated() { entries.append(MenuEntry(.note, key: "note.\(index)", title: note)) }
 
-        // The person's own `blackice run --log` runs, in any mode, and what each logged so far;
-        // choosing one shows its log in Finder.
-        let runs = snapshot.pending?.runs.filter { $0.uid == context.uid } ?? []
-        if !runs.isEmpty {
-            entries.append(MenuEntry(.separator, key: "runs.separator", title: ""))
-            entries.append(MenuEntry(.section, key: "runs.section", title: "Logging"))
-            for run in runs { entries.append(self.run(run)) }
-        }
-
         if let pending = snapshot.pending, !pending.events.isEmpty {
             entries.append(MenuEntry(.separator, key: "waiting.separator", title: ""))
             entries.append(MenuEntry(.section, key: "waiting.section", title: "Waiting"))
@@ -269,6 +260,15 @@ public enum MenuPresentation {
                 entries.append(MenuEntry(.note, key: "waiting.more",
                                          title: "\(pending.events.count - waitingLimit) more: blackice pending"))
             }
+        }
+
+        // The person's own `blackice run --log` runs, in any mode, after what waits, and what each
+        // logged so far; choosing one shows its log in Finder.
+        let runs = snapshot.pending?.runs.filter { $0.uid == context.uid } ?? []
+        if !runs.isEmpty {
+            entries.append(MenuEntry(.separator, key: "runs.separator", title: ""))
+            entries.append(MenuEntry(.section, key: "runs.section", title: "Logging"))
+            for run in runs { entries.append(self.run(run)) }
         }
 
         entries.append(MenuEntry(.separator, key: "mode.separator", title: ""))
