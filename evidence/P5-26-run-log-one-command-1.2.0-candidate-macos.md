@@ -15,7 +15,10 @@ verdict: a host a rule allows went through, hosts no rule covers waited, and one
 After the release, the same day and on the same build, the owner looked at the menu bar: the Logging section
 listed the run, choosing it showed the log in Finder, and the section was gone once the run had ended. In ask mode
 the summary then said `4 connections to 1 host, 4 still waiting for an answer`. The fault test passed 28 of its 29
-checks: the last one needs the person's Touch ID within the test's 30 s, and it came 44 s in. Phase 5.
+checks: the last one needs the person's Touch ID within the test's 30 s, and it came 44 s in. Homebrew's own
+upgrade from the published 1.1.1 to the published 1.2.0 then ran: 1.1.1's menu bar app quit without opening the
+new build, the first command after it was not killed, `run` said that `start` finishes the upgrade, and `start`
+did, with no restart. Phase 5.
 
 **Platform.** MacBook Air (Mac16,12), macOS 27.0.1 (26A434), arm64, System Integrity Protection on, FileVault on.
 Wi-Fi.
@@ -72,8 +75,8 @@ output, and read the logs. The terminal cases ran `blackice` on a new pty, as a 
 9. 09:09:59, on build 71: the pty's settings, read before and after
    `blackice run --log -- sh -c 'stty -echo raw; exit 0'`, and before and after the same `sh` with no blackice.
 
-Steps 10 to 12 came after the release (09:37), on the installed build 71. The owner ran them in his own terminal
-from one script, which kept what it printed and his answers.
+Steps 10 to 13 came after the release (09:37). The owner ran them in his own terminal from scripts that kept
+what they printed and his answers, steps 10 to 12 on the installed build 71.
 
 10. 10:12:37: `blackice run --log -- sleep 600`, left on while the owner opened blackice's menu in the menu bar
     and answered the script's questions; the script then ended the run with a SIGTERM and asked once more.
@@ -81,6 +84,12 @@ from one script, which kept what it printed and his answers.
     `blackice mode accept-all`.
 12. 10:13:45: `macos/scripts/fault-test.sh` from 10cc742, with Tailscale's DNS off and 1.1.1.1 as the Wi-Fi
     service's DNS server for the run, under `script`; then `blackice start`, which loaded the owner's file again.
+13. 10:53:03, with the 1.2.0 cask in the tap, in two stages. The first: `blackice stop` and the app to the Trash;
+    `brew install --cask` of 1.1.1, with Homebrew's copy of the tap at the commit of the 1.1.1 cask (60a8636);
+    the tap back at its main; `blackice start`; `blackice mode accept-all`. The second:
+    `brew upgrade --cask valentintorassa/tap/blackice`; `blackice status`; `blackice run --log -- /usr/bin/true`;
+    `blackice start`; `blackice status`; `blackice run --log -- curl https://www.ietf.org/`. The second stage was
+    started at 10:53:27, while the first one's `start` still waited for the extension to be allowed.
 
 **Results.**
 
@@ -266,6 +275,44 @@ from one script, which kept what it printed and his answers.
       run does not show a change that cancels events still open. On 16 November the same check passed on the
       1.1.1 candidate with the change 8 s in (P5-25).
 
+16. Homebrew's own upgrade from the published 1.1.1 to the published 1.2.0 (step 13). The times are the system
+    log's and the files'.
+
+    ```text
+    10:53:10      the app of build 71 to the Trash; its menu bar app quit at 10:53:18
+    10:53:44.942  build 66's filter: control started mode ask, 25 allow rules, 1 hook
+    10:53:45.092  1.1.1's start opens its menu bar app (pid 53820)
+    10:53:47.826  build 66's filter: control configuration_installed mode accept-all (the first stage's last step)
+    10:53:55      Homebrew has 1.2.0 in /Applications (1.1.1 -> 1.2.0), in quarantine, and has removed the daemon
+    10:53:56.277  1.1.1's menu bar app quits; the log has no launch request from its pid
+    10:53:56.952  Gatekeeper evaluates the new app for the first command, blackice status
+    10:54:03.688  after start: build 71's filter, control xpc daemon_registered
+    ```
+
+    So 1.1.1's menu bar app, 1 s after the new build was on disk, quit and did not open it, as 1.1.1 changed
+    it to do for a build in quarantine; P5-25 could not show that, since the check acts in the build an upgrade
+    replaces. The first command after the upgrade was not killed, where 1.1.0's menu bar app had got one
+    killed (P5-24, result 11):
+
+    ```text
+    $ blackice status
+    blackice is on in accept-all mode (switched with blackice mode or the menu; blackice.toml has ask)
+      rules      25
+      daemon     not running, so no hook runs: blackice agent install
+      filter     still build 66, and this app is build 71: blackice start finishes the upgrade
+    $ blackice run --log -- /usr/bin/true
+    blackice run: cannot reach blackice's filter. blackice was upgraded to build 71, but macOS still runs build 66's network extension. blackice start finishes the upgrade.
+    ```
+
+    `run` exited with 69. `start` printed `Keeping accept-all mode from blackice mode or the menu; the file says
+    ask`, `✓ blackice is on in accept-all mode` and `✓ The daemon runs your hooks, now and at each login`, and
+    exited with 0: launchd had the daemon again, with its LaunchAgent file, and `systemextensionsctl list` had
+    the filter 1.2.0/71 `[activated enabled]`. On that install,
+    `blackice run --log -- curl https://www.ietf.org/` got HTTP 200 in 0.27 s and summed up `1 connection to 1
+    host`. Homebrew's caveats after the upgrade had the line for `blackice run --log -- claude`. A third
+    start of the second stage, at 10:54:31, stopped at its own check, the app no longer being 1.1.1, and
+    changed nothing.
+
 **Limits.**
 
 - The menu's row was read by the owner and not recorded: the script's question for its text was left empty,
@@ -275,7 +322,11 @@ from one script, which kept what it printed and his answers.
 - No hook answered in ask mode, so no run's log has a connection that waited and then went through.
 - The Next lines of the first start, which offer `blackice run --log -- claude`, were printed by no first start
   here: every start in these runs was an upgrade's.
-- Homebrew's upgrade from 1.1.1 to 1.2.0 was not run.
+- In step 13 the published 1.1.1 had been on for 10 s, in ask mode for the first 2.9 s, when Homebrew
+  replaced it, and no connection is known to have been decided by it. The second stage took its snapshot of the state
+  before the upgrade at 10:53:27, when 1.1.1's extension still waited to be allowed.
+- That 1.1.1's menu bar app quit because it found the new build in quarantine is read from the times and from
+  the missing launch request, not from a line of its own: it logs none.
 - One Mac, one network, one day. The longest run whose connections went through was Claude Code's, 4.5 s.
   Nothing here shows a run of hours, the 20,000 records a run keeps unread, or work a command hands to launchd
   or an XPC service, which the docs say is not in a run.
