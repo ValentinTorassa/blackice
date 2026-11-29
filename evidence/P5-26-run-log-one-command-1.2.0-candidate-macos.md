@@ -12,8 +12,10 @@ Two candidates before it each showed a fault the next one fixed: build 68 refuse
 user (`sudo`, `traceroute`) and asked whether blackice was on, and build 69, in ask mode, summed up four
 connections that still waited for an answer as "4 connections to 1 host". On build 69 in ask mode a run changed no
 verdict: a host a rule allows went through, hosts no rule covers waited, and one was dropped at its deadline.
-Nobody looked at the menu bar's Logging section in these runs, the wording for connections that still wait ran
-on no signed build, and the fault test did not run on these candidates: see Limits. Phase 5.
+After the release, the same day and on the same build, the owner looked at the menu bar: the Logging section
+listed the run, choosing it showed the log in Finder, and the section was gone once the run had ended. In ask mode
+the summary then said `4 connections to 1 host, 4 still waiting for an answer`. The fault test passed 28 of its 29
+checks: the last one needs the person's Touch ID within the test's 30 s, and it came 44 s in. Phase 5.
 
 **Platform.** MacBook Air (Mac16,12), macOS 27.0.1 (26A434), arm64, System Integrity Protection on, FileVault on.
 Wi-Fi.
@@ -32,16 +34,16 @@ notarized, built from a commit of the `run-log` branch with the version set in t
 Build 71 is the candidate, from 64a0d75; `spctl` accepted it as `source=Notarized Developer ID` and its ticket is
 stapled. Builds 69 to 71 differ only in `macos/Sources/BlackiceCLI/Run.swift`, the summary `run` prints: the
 extension and the daemon of build 71 are those of build 69. Build 70 was installed and never started: build 71
-replaced it first.
+replaced it first. 1.2.0 as published is build 71: the release's zip, downloaded, has that SHA-256.
 
 Build 71's tree differs from the one CI passed on (c2b8410, run 46259265274) only in the version of the two
 Info.plist files. On this Mac, c2b8410 passed `swift build -Xswiftc -warnings-as-errors` and `macos/test.sh` (694
 tests in 84 suites).
 
 **Configuration.** The owner's file: 25 rules, 1 hook, 60 s to answer, ask mode in the file. The filter ran in
-accept-all, switched with `blackice mode`, except in step 4 and for the traceroute of step 5, in ask mode with
-Claude Code set to answer. That agent's sign-in had expired, so its hook failed each time and no answer came for
-any event.
+accept-all, switched with `blackice mode`, except in step 4, for the traceroute of step 5 and in step 11, in ask
+mode with Claude Code set to answer. That agent's sign-in had expired, so its hook failed each time and no answer
+came for any event. For the fault test the script's own: ask mode, 1 rule, the `/bin/sh` test hook, 30 s to answer.
 
 **Run.** 29 November 2026 (UTC−3). The owner ran each `blackice start` and each `blackice mode` in his own
 terminal and answered every Touch ID. A Claude Code session on the Mac built and signed the builds, installed
@@ -69,6 +71,16 @@ output, and read the logs. The terminal cases ran `blackice` on a new pty, as a 
    command that traps the first; SIGTERM to `blackice`; a command that leaves the terminal raw; sudo.
 9. 09:09:59, on build 71: the pty's settings, read before and after
    `blackice run --log -- sh -c 'stty -echo raw; exit 0'`, and before and after the same `sh` with no blackice.
+
+Steps 10 to 12 came after the release (09:37), on the installed build 71. The owner ran them in his own terminal
+from one script, which kept what it printed and his answers.
+
+10. 10:12:37: `blackice run --log -- sleep 600`, left on while the owner opened blackice's menu in the menu bar
+    and answered the script's questions; the script then ended the run with a SIGTERM and asked once more.
+11. 10:13:18: `blackice mode ask`; `blackice run --log -- curl -m 12` to www.ietf.org, which no rule covers;
+    `blackice mode accept-all`.
+12. 10:13:45: `macos/scripts/fault-test.sh` from 10cc742, with Tailscale's DNS off and 1.1.1.1 as the Wi-Fi
+    service's DNS server for the run, under `script`; then `blackice start`, which loaded the owner's file again.
 
 **Results.**
 
@@ -215,18 +227,55 @@ output, and read the logs. The terminal cases ran `blackice` on a new pty, as a 
     the session ended it with a SIGTERM: `traceroute was ended by signal 15: 1 connection to 1 host, 1 dropped`,
     status 143.
 
+13. The menu bar's Logging section (step 10). With the run on, `status` had
+    `logging    sleep (pid 45368) since 10:12, no connections`. The owner answered yes to each question: the menu
+    had a Logging section with a row for sleep, which he read as sleep with no connections; choosing the row
+    opened Finder with the log file selected; and with the run ended (`sleep was ended by signal 15: no
+    connections`) the Logging section was gone.
+
+14. The connections that still wait are said to wait (step 11), on the build that has 70f4826:
+
+    ```text
+    curl: (28) Connection timed out after 12006 milliseconds
+    blackice: curl exited with status 28: 4 connections to 1 host, 4 still waiting for an answer
+      www.ietf.org     4  com.apple.curl  (4 waiting)
+    ```
+
+    The log's four lines are `ask`, `no_rule`, as in result 11, where build 69 said `4 connections to 1 host`.
+
+15. The fault test (step 12): 28 of 29 checks pass, and the one that fails is the test's own timing.
+
+    - Daemon down: the connection to example.com waited in the pending list, the filter logged `control
+      event_not_sent no_daemon` (20 times) and no event reached the event log; the flow was dropped at the
+      deadline, 30 s in.
+    - Hook hung: the daemon received the event, killed the hook at the deadline (`hook_killed`, `deadline`, after
+      29847 ms) and the connection was dropped 30.9 s after the event; the hook's `sleep` was gone.
+    - Burst: 70 connections to example.org shared one event, which held 64; the filter dropped the connections
+      over 64 per event (`flow drop ask_capacity`, 192); 50 of 50 distinct hosts raised an event; at most 4 hooks
+      ran at once, the limit; 46 hooks waited for a slot and 42 were dropped while waiting; every event has a
+      record of its hook. curl reached pypi.org through its rule during the burst (HTTP 200), `blackice status`
+      answered, and the daemon refused no hook.
+    - Restart: `launchctl kill 9` on the daemon (pid 45931); launchd started pid 46895, which registered within
+      1 s and ran the hook for the two events the test raised after it.
+    - Configuration change: both connections were in the pending list, and the switch to accept-all let the
+      connections paused then go (`flow allow accept_all;configuration_changed`, 40). The check that fails is
+      `their events were cancelled (0 of 2: www.example.com:timed_out www.example.net:timed_out)`. The two events
+      were received at 10:15:37.2 with a deadline 30 s later and were dropped at it, at 10:16:08.036
+      (`timed_out`); the owner's Touch ID for the switch came after that, and the filter installed the change at
+      10:16:21.520, 44 s in. So the two connections met their deadline, as with no answer they should, and the
+      run does not show a change that cancels events still open. On 16 November the same check passed on the
+      1.1.1 candidate with the change 8 s in (P5-25).
+
 **Limits.**
 
-- The menu bar's Logging section was looked at by nobody during these runs: unit tests have it
-  (`aRunThatIsOnShowsUnderLogging`), and its rows come from the reply `status` reads.
-- `still waiting for an answer` in the summary ran on no signed build: ask mode ran on build 69, which does not
-  have that change. `RunTests` has the case of result 11 with it.
-- The fault test (`macos/scripts/fault-test.sh`) did not run on any 1.2.0 candidate. Ask mode's own paths ran
-  only as in results 11 and 12: a rule, a wait, and a drop at the deadline, with no hook's answer.
+- The menu's row was read by the owner and not recorded: the script's question for its text was left empty,
+  and he said what it read afterwards.
+- The fault test's last check, a configuration change that cancels events still open, did not pass on 1.2.0:
+  the Touch ID came after the events' deadline. The test was not run a second time.
 - No hook answered in ask mode, so no run's log has a connection that waited and then went through.
 - The Next lines of the first start, which offer `blackice run --log -- claude`, were printed by no first start
   here: every start in these runs was an upgrade's.
-- Homebrew's upgrade to 1.2.0 was not run: the cask did not exist yet.
+- Homebrew's upgrade from 1.1.1 to 1.2.0 was not run.
 - One Mac, one network, one day. The longest run whose connections went through was Claude Code's, 4.5 s.
   Nothing here shows a run of hours, the 20,000 records a run keeps unread, or work a command hands to launchd
   or an XPC service, which the docs say is not in a run.
