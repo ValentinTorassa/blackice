@@ -370,6 +370,23 @@ struct RunTallyTests {
         #expect(lines.last == "  Log: ~/Library/Logs/blackice/runs/x.jsonl")
     }
 
+    @Test func aFlowStillHeldWhenTheCommandEndsIsSaidToWait() {
+        var tally = RunTally()
+        // Ask mode with no answer in time: the command gave up while its connections waited.
+        for index in 1...4 { tally.add(record(UInt64(index), host: "www.ietf.org", verdict: "ask")) }
+        let answered = UUID().uuidString
+        tally.add(record(5, flow: answered, host: "api.example", verdict: "ask"))
+        tally.add(record(6, flow: answered, host: "api.example", verdict: "allow"))
+        let denied = UUID().uuidString
+        tally.add(record(7, flow: denied, host: "www.ietf.org", verdict: "hold"))
+        tally.add(record(8, flow: denied, host: "www.ietf.org", verdict: "drop"))
+        let lines = tally.lines(program: "curl", status: 28, signal: 0, logPath: "x", lost: 0, failure: nil)
+        #expect(lines.first == "blackice: curl exited with status 28: 6 connections to 2 hosts, 1 dropped, " +
+                               "4 still waiting for an answer")
+        #expect(lines[1].hasPrefix("  www.ietf.org") && lines[1].hasSuffix("5  com.apple.curl  (1 dropped, 4 waiting)"))
+        #expect(lines[2].hasPrefix("  api.example") && lines[2].hasSuffix("1  com.apple.curl"))
+    }
+
     @Test func itSaysWhenTheCommandWasKilledOrRecordsWentMissing() {
         let lines = RunTally().lines(program: "make", status: 130, signal: 2, logPath: "x", lost: 7, failure: "the filter stopped")
         #expect(lines.first == "blackice: make was ended by signal 2: no connections to no hosts")

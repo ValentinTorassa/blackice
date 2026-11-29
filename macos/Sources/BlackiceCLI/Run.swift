@@ -297,18 +297,26 @@ public struct RunTally: Equatable {
         return record.app
     }
 
-    /// "claude exited with status 0: 42 connections to 11 hosts, 2 dropped", then a line per host,
-    /// the most used first, at most `limit`.
+    /// A flow whose last line neither let it through nor dropped it: in ask mode, one that still
+    /// waited for an answer when the command ended. On 29 November 2026, on build 69 in ask mode
+    /// with no hook answering, curl gave up after 25 s on four connections that all waited, and
+    /// the summary said "4 connections to 1 host" as if they had gone through.
+    static func waits(_ flow: Flow) -> Bool { flow.verdict != "allow" && flow.verdict != "drop" }
+
+    /// "claude exited with status 0: 42 connections to 11 hosts, 2 dropped, 1 still waiting for an
+    /// answer", then a line per host, the most used first, at most `limit`.
     public func lines(program: String, status: Int32, signal: Int32, logPath: String, lost: Int, failure: String?,
                       limit: Int = 12) -> [String] {
         let ended = signal == 0 ? "\(program) exited with status \(status)" : "\(program) was ended by signal \(signal)"
         let outside = flows.values.filter { !$0.loopback }
         let local = flows.count - outside.count
         let dropped = outside.filter { $0.verdict == "drop" }.count
+        let waiting = outside.filter(Self.waits).count
         var byHost: [String: [Flow]] = [:]
         for flow in outside { byHost[flow.host, default: []].append(flow) }
         var lines = ["blackice: \(ended): " + Describe.count(outside.count, "connection") + " to " +
-                     Describe.count(byHost.count, "host") + (dropped > 0 ? ", \(dropped) dropped" : "")]
+                     Describe.count(byHost.count, "host") + (dropped > 0 ? ", \(dropped) dropped" : "") +
+                     (waiting > 0 ? ", \(waiting) still waiting for an answer" : "")]
         let hosts = byHost.sorted { $0.value.count != $1.value.count ? $0.value.count > $1.value.count : $0.key < $1.key }
         let width = min(40, hosts.prefix(limit).map { $0.key.count }.max() ?? 0)
         for (host, flows) in hosts.prefix(limit) {
@@ -318,11 +326,13 @@ public struct RunTally: Equatable {
             var who = programs.first?.key ?? ""
             if programs.count > 1 { who += " +\(programs.count - 1)" }
             let drops = flows.filter { $0.verdict == "drop" }.count
+            let held = flows.filter(Self.waits).count
+            let notes = (drops > 0 ? ["\(drops) dropped"] : []) + (held > 0 ? ["\(held) waiting"] : [])
             let shown = Describe.terminalSafe(host)
             let padded = shown.count < width ? shown + String(repeating: " ", count: width - shown.count) : shown
             let count = String(flows.count)
             lines.append("  \(padded)  \(String(repeating: " ", count: max(0, 4 - count.count)))\(count)  " +
-                         Describe.terminalSafe(who) + (drops > 0 ? "  (\(drops) dropped)" : ""))
+                         Describe.terminalSafe(who) + (notes.isEmpty ? "" : "  (" + notes.joined(separator: ", ") + ")"))
         }
         if hosts.count > limit { lines.append("  and " + Describe.count(hosts.count - limit, "more host")) }
         if local > 0 { lines.append("  " + Describe.count(local, "connection") + " to this Mac (loopback)") }
