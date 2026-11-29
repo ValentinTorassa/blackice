@@ -81,12 +81,15 @@ public struct FlowFacts: Equatable, Sendable {
     /// matching (FilterPolicy.checkedAtConnect). Frozen then, like `dnsNames`: the hello names
     /// that host as already checked. Empty for any other flow.
     public internal(set) var checkedHosts: Set<String>
+    /// The `blackice run` the flow's process is in (RunScopes.attribute), whose log gets a copy of
+    /// each of its log lines. No decision reads it.
+    public let run: RunTag?
 
     public init(direction: FlowDirection, identity: IdentityResolution, internetSocket: Bool, tcp: Bool,
                 hostname: String?, port: UInt16?, remoteAddress: IPAddress?, process: IdentityResolution? = nil,
                 dnsNames: Set<String> = [], dnsAliases: Set<String> = [], executablePath: String? = nil,
                 scriptScope: ScriptScope = .any, title: String? = nil, restored: [String: Double] = [:],
-                checkedHosts: Set<String> = []) {
+                checkedHosts: Set<String> = [], run: RunTag? = nil) {
         self.direction = direction
         self.identity = identity
         self.process = process
@@ -106,6 +109,7 @@ public struct FlowFacts: Equatable, Sendable {
         self.title = title
         self.restored = restored
         self.checkedHosts = checkedHosts
+        self.run = run
     }
 
     /// The one name the remote address was given for, when there is exactly one. Several

@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+Added:
+- `blackice run --log -- COMMAND`: runs the command in your terminal and logs every connection it opens, and those
+  of every program it starts, with the host, one JSON line each, to `~/Library/Logs/blackice/runs/`. When the command
+  ends, the hosts are summed up, and `run` exits with the command's status. The command starts suspended and runs
+  only once the filter holds its run, so its first connection is in the log. A connection belongs to the run through
+  the parents of the process it is for; a program left running after its parent exits stays in the run when blackice
+  saw it before. The run changes no verdict: each connection is decided by the mode and the rules, as for any app.
+  In accept-all, while a run is on, blackice reads the system resolver's answers, as in the other modes, so that a
+  connection made by address carries the name it was looked up for. Work handed to another process (launchd, `open`,
+  an XPC service) is not in the run.
+
 ## 1.1.1 (16 November 2026)
 
 Fixed:

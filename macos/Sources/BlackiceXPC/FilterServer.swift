@@ -14,6 +14,10 @@ public protocol FilterServiceHandler: AnyObject {
     /// A daemon registered on a connection of its own, and has its reply: the extension sends it
     /// the events still waiting for an answer (FilterServer.send).
     func daemonRegistered()
+    /// `blackice run`, with who sent it: the peer's PID, user and connection.
+    func run(_ request: RunRequest, peer: RunPeer) -> RunReply
+    /// The connection `owner` names has ended, and with it every run it started.
+    func runsEnded(owner: ObjectIdentifier)
 }
 
 /// Listens on the extension's Mach service, accepts only the blackice binary of the same team,
@@ -56,11 +60,14 @@ public final class FilterServer: NSObject, NSXPCListenerDelegate {
         connection.exportedInterface = NSXPCInterface(with: FilterServiceXPC.self)
         connection.exportedObject = ClientEndpoint(server: self, connection: connection)
         connection.remoteObjectInterface = NSXPCInterface(with: EventReceiverXPC.self)
+        let owner = ObjectIdentifier(connection)
         connection.invalidationHandler = { [weak self, weak connection] in
             guard let self else { return }
             self.lock.lock()
             if let connection, self.daemon === connection { self.daemon = nil }
             self.lock.unlock()
+            // A CLI that ended, or was killed, leaves no run behind.
+            self.handler?.runsEnded(owner: owner)
         }
         connection.resume()
         return true
@@ -137,6 +144,13 @@ public final class FilterServer: NSObject, NSXPCListenerDelegate {
         handler?.forgetApprovals() ?? AnswerReply(status: .refused, reason: "unavailable", message: "the filter is stopping")
     }
 
+    /// The peer's PID and user come from the connection, never from the request.
+    fileprivate func run(_ request: RunRequest, connection: NSXPCConnection) -> RunReply {
+        let peer = RunPeer(pid: connection.processIdentifier, uid: connection.effectiveUserIdentifier,
+                           owner: ObjectIdentifier(connection))
+        return handler?.run(request, peer: peer) ?? .refused("unavailable", "the filter is stopping")
+    }
+
     fileprivate func refused(_ what: String, _ error: Error) {
         report("refused_\(what) \(error)")
     }
@@ -206,6 +220,19 @@ private final class ClientEndpoint: NSObject, FilterServiceXPC {
         } catch {
             server?.refused("forget", error)
             answer = AnswerReply(status: .refused, reason: "invalid_request", message: "the request was refused: \(error)")
+        }
+        reply(Self.encoded(answer))
+    }
+
+    func run(_ request: Data, reply: @escaping (Data) -> Void) {
+        let answer: RunReply
+        do {
+            let checked = try Messages.decode(RunRequest.self, from: request)
+            guard let server, let connection else { throw MessageError("connection", "is gone") }
+            answer = server.run(checked, connection: connection)
+        } catch {
+            server?.refused("run", error)
+            answer = .refused("invalid_request", "the request was refused: \(error)")
         }
         reply(Self.encoded(answer))
     }

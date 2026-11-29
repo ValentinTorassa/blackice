@@ -61,6 +61,17 @@ public protocol SystemControlling {
     /// `blackice report`: the daemon's `event_received` records stamped in `window`, from its event
     /// log (ReceivedEvents); nil when there is no log, or it cannot be read.
     func receivedEvents(in window: ClosedRange<Date>) -> Int?
+    /// `blackice run --log -- COMMAND`: runs the command in this terminal and logs its connections
+    /// (RunCommand). Returns the command's exit status.
+    func run(_ command: [String], output: SystemOutput) -> Int32
+}
+
+extension SystemControlling {
+    /// Only the signed app reaches the extension, which logs a run.
+    public func run(_ command: [String], output: SystemOutput) -> Int32 {
+        output.stderr(UnsignedSystem.refusal("run"))
+        return ExitCode.unavailable
+    }
 }
 
 extension SystemControlling {

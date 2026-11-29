@@ -36,7 +36,8 @@ public enum Messages {
     /// Bumped on any change to a message; both ends must agree. 2: the register reply carries the
     /// configuration, and events carry its generation. 3: the pending reply names the
     /// configuration the extension decides with. 4: the pending reply lists the remembered denials.
-    public static let version = 4
+    /// 5: run requests (`blackice run`).
+    public static let version = 5
     /// The limit of a message that sets none of its own. The pending reply and the register reply
     /// set theirs from the largest content their checks accept.
     public static let maximumBytes = 262_144

@@ -48,6 +48,17 @@ sample connection, a rule that lets it reach its model, and its hook. Its tools 
 
 [`integrations/eval/run.sh`](integrations/eval/run.sh) runs any of them over the same 44 cases, and 12 more with an owner's notes (`CASES=cases-notes.json`).
 
+## One command's connections
+
+```console
+$ blackice run --log -- claude
+```
+
+runs claude in your terminal and logs every connection it opens, and those of every program it starts, with the host,
+to `~/Library/Logs/blackice/runs/`. When it ends, the hosts are summed up. The run changes no verdict, and it is a log,
+not a sandbox: work handed to another process is not in it. The [CLI docs](https://blackice-macos.vercel.app/docs/cli#one-commands-connections)
+have what each line holds and what the run leaves out.
+
 ## Safety approach
 
 An agent running on your Mac can send data to a new destination before you see what it is doing. In ask mode,
