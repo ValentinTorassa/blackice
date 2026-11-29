@@ -325,8 +325,8 @@ final class FilterDataProvider: NEFilterDataProvider, FilterServiceHandler {
         }
         // The run of the process the flow is for, through its parents: nothing is read without one.
         let run = runs.isActive
-            ? flow.sourceAppAuditToken.flatMap(ProcessTable.pid(auditToken:)).flatMap {
-                runs.attribute(pid: $0, flow: flow.identifier, process: kernelPath, table: processes)
+            ? flow.sourceAppAuditToken.flatMap {
+                runs.attribute(auditToken: $0, flow: flow.identifier, process: kernelPath, table: processes)
             }
             : nil
         let facts = FlowFacts(direction: direction, identity: identity,

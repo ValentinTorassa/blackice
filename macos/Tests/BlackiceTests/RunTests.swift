@@ -12,10 +12,20 @@ import Testing
 private final class FakeProcesses: @unchecked Sendable {
     private let lock = NSLock()
     private var entries: [Int32: ProcessEntry] = [:]
+    private var ended: Set<Int32> = []
 
-    func add(_ pid: Int32, parent: Int32, start: UInt64 = 1) {
+    /// A process started at second `start`: its PID when none is given, so in these trees a
+    /// parent, whose PID is the lower one, started before its child.
+    func add(_ pid: Int32, parent: Int32, start: UInt64? = nil) {
         lock.lock(); defer { lock.unlock() }
-        entries[pid] = ProcessEntry(key: key(pid, start), parent: parent)
+        entries[pid] = ProcessEntry(key: key(pid, start ?? UInt64(pid)), parent: parent)
+    }
+
+    /// The process an audit token for this PID named has ended: the kernel no longer knows that
+    /// token, whatever holds the PID now.
+    func end(tokenOf pid: Int32) {
+        lock.lock(); defer { lock.unlock() }
+        ended.insert(pid)
     }
 
     func remove(_ pid: Int32) {
@@ -37,11 +47,22 @@ private final class FakeProcesses: @unchecked Sendable {
         }, allPIDs: { [self] in
             lock.lock(); defer { lock.unlock() }
             return Array(entries.keys)
+        }, alive: { [self] token in
+            lock.lock(); defer { lock.unlock() }
+            return ProcessTable.pid(auditToken: token).map { !ended.contains($0) } ?? false
         })
     }
 }
 
-private func key(_ pid: Int32, _ start: UInt64 = 1) -> ProcessKey { ProcessKey(pid: pid, seconds: start, microseconds: 0) }
+private func key(_ pid: Int32, _ start: UInt64) -> ProcessKey { ProcessKey(pid: pid, seconds: start, microseconds: 0) }
+
+/// An audit token as a flow carries it: the PID is its sixth word and the PID's version its eighth.
+private func token(pid: Int32) -> Data {
+    var token = audit_token_t()
+    token.val.5 = UInt32(bitPattern: pid)
+    token.val.7 = 1
+    return withUnsafeBytes(of: &token) { Data($0) }
+}
 
 /// launchd, a terminal's shell (100), blackice (200) and its command (300).
 private func tree() -> FakeProcesses {
@@ -156,6 +177,42 @@ struct RunScopesTests {
         // The command exited and another process got its PID.
         processes.add(300, parent: 1, start: 2)
         #expect(runs.attribute(pid: 300, flow: UUID(), process: nil, table: processes.table) == nil)
+    }
+
+    @Test func aFlowWhoseProcessEndedIsInNoRun() throws {
+        let processes = tree()
+        processes.add(400, parent: 300)
+        let runs = RunScopes()
+        let scope = try #require(runs.handle(.start(pid: 300), peer: peer, table: processes.table).scope)
+        let flow = UUID()
+        #expect(runs.attribute(auditToken: token(pid: 400), flow: flow, process: "/c", table: processes.table) ==
+                RunTag(scope: scope, pid: 400, flow: flow, process: "/c"))
+        // Another program's process ended before its flow reached the filter, and a process of the
+        // run holds its PID by then. The token is the first one's, which the kernel no longer
+        // knows, so the flow is not the run's: its host must not reach the run's log.
+        processes.add(600, parent: 300)
+        processes.end(tokenOf: 600)
+        #expect(runs.attribute(pid: 600, flow: UUID(), process: nil, table: processes.table)?.scope == scope)
+        #expect(runs.attribute(auditToken: token(pid: 600), flow: UUID(), process: nil, table: processes.table) == nil)
+        // Not an audit token.
+        #expect(runs.attribute(auditToken: Data([1, 2, 3]), flow: UUID(), process: nil, table: processes.table) == nil)
+    }
+
+    @Test func whatTookAParentsPIDIsNotTheParent() throws {
+        let processes = tree()
+        let runs = RunScopes()
+        let scope = try #require(runs.handle(.start(pid: 300), peer: peer, table: processes.table).scope)
+        // 900 is another program's, started at 400. Its parent, 850, exited, and a process of the
+        // run took PID 850 before 900's parent was read: it started after 900, so it is not 900's
+        // parent, and 900 is not in the run.
+        processes.add(900, parent: 850, start: 400)
+        processes.add(850, parent: 300)
+        #expect(runs.attribute(pid: 850, flow: UUID(), process: nil, table: processes.table)?.scope == scope)
+        #expect(runs.attribute(pid: 900, flow: UUID(), process: nil, table: processes.table) == nil)
+        // The scan reads parents the same way: 900 did not join, so it is not in once launchd has it.
+        runs.refresh(table: processes.table)
+        processes.reparent(900)
+        #expect(runs.attribute(pid: 900, flow: UUID(), process: nil, table: processes.table) == nil)
     }
 
     @Test func aProcessStaysInOnceItWasSeen() throws {
@@ -395,6 +452,12 @@ struct RunTallyTests {
         #expect(lines.first == "blackice: make was ended by signal 2: no connections")
         #expect(lines.contains { $0.contains("7 of the oldest records were lost") })
         #expect(lines.contains { $0.contains("stopped coming (the filter stopped)") })
+        // A full disk: the summary counts what the log holds, and says that it stops short.
+        let short = RunTally().lines(program: "make", status: 0, signal: 0, logPath: "x", lost: 0, failure: nil,
+                                     logFailure: "No space left on device")
+        #expect(short == ["blackice: make exited with status 0: no connections",
+                          "  The log could not be written (No space left on device); it ends there, and the lines above " +
+                          "count only what is in it.", "  Log: x"])
     }
 
     @Test func aCommandThatOpenedNothingSaysSoOnce() {
@@ -423,6 +486,45 @@ struct RunCommandTests {
         #expect(name.hasSuffix("-clauderm-rf.jsonl"))
         #expect(!name.contains("/") && !name.contains(" ") && !name.contains(";"))
         #expect(RunLogFile.fileName(program: "..", now: now, attempt: 2).hasSuffix("-run..-2.jsonl"))
+    }
+
+    @Test func aLogThatCannotBeWrittenStopsTheReadsAndIsSaid() throws {
+        let home = try temporaryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let path = home.appendingPathComponent("log.jsonl").path
+        #expect(FileManager.default.createFile(atPath: path, contents: nil))
+        // Open for reading only, so every write fails, as it would on a full disk.
+        let log = RunLogFile(path: path, descriptor: open(path, O_RDONLY))
+        var reads = 0
+        let channel = RunChannel(start: { _ in RunReply(status: .ok, reason: "started", scope: 7) },
+                                 read: { scope, _ in
+                                     reads += 1
+                                     return RunReply(status: .ok, reason: "read", scope: scope, records: [record(1), record(2)])
+                                 }, end: { _ in })
+        var collector = RunCollector(log: log)
+        collector.drain(7, channel)
+        #expect(collector.logFailure == "Bad file descriptor" && collector.failure == nil)
+        // Neither record was counted or passed: a read after 0 is what tells the filter it may
+        // forget them, and they are not in the log.
+        #expect(collector.after == 0)
+        #expect(collector.tally.lines(program: "x", status: 0, signal: 0, logPath: "x", lost: 0, failure: nil).first ==
+                "blackice: x exited with status 0: no connections")
+        collector.drain(7, channel)
+        #expect(reads == 1)
+        #expect(try Data(contentsOf: URL(fileURLWithPath: path)).isEmpty)
+    }
+
+    @Test func aWrittenLogHoldsWholeLinesAndSaysNothing() throws {
+        let home = try temporaryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let log = try RunLogFile.create(home: home, program: "curl", now: Date(timeIntervalSince1970: 0))
+        #expect(log.write(record(1)) && log.write(record(2, host: "b.example")))
+        #expect(log.failure == nil)
+        log.close()
+        // Closed: nothing more goes in, and the caller is told so.
+        #expect(!log.write(record(3)))
+        let text = try String(contentsOfFile: log.path, encoding: .utf8)
+        #expect(text.hasSuffix("\n") && text.split(separator: "\n").count == 2)
     }
 }
 

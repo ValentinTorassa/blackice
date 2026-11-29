@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+Fixed, both from a deepsec review of 1.2.0 on 29 November 2026:
+- `blackice run`: a log that could not be written (a full disk, an I/O error) went unnoticed. Its records were
+  counted in the summary and the filter was told it could forget them, so the command ended as if the log were whole.
+  Now a record counts only once its whole line is in the file; at the first failed write the part of a line that got
+  through is cut off, nothing more is read from the filter, and the summary says the log could not be written, with
+  the error.
+- `blackice run`: a connection belongs to a run through the process it is for, found by PID. A connection can reach
+  the filter after its process ended, and if a process of somebody's run held that PID by then, the connection's host
+  went into that run's log. The filter now asks the kernel whether the connection's audit token, which carries the
+  PID's version, still names a running process once it has read the parents, and counts the connection in no run when
+  it does not. It also takes a process for a parent only when it started before the child, in the walk and in the
+  scan, so a process that took an exited parent's PID is not one. A clock set back between a parent's start and its
+  child's leaves that child out of the run: a line missing, never another program's.
+
 ## 1.2.0 (29 November 2026)
 
 Added:

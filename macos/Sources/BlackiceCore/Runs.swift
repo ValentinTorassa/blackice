@@ -31,6 +31,14 @@ public struct ProcessKey: Hashable, Sendable {
         self.seconds = seconds
         self.microseconds = microseconds
     }
+
+    /// A parent started before its child. A process found at a parent's PID that started later
+    /// took that PID after the parent exited. The times are the clock's when each started, so
+    /// a clock set back between the two reads as "later" too, and the child is then left out:
+    /// a missing line, never another process's.
+    func startedBefore(_ other: ProcessKey) -> Bool {
+        seconds != other.seconds ? seconds < other.seconds : microseconds < other.microseconds
+    }
 }
 
 public struct ProcessEntry: Equatable, Sendable {
@@ -47,10 +55,14 @@ public struct ProcessEntry: Equatable, Sendable {
 public struct ProcessTable: Sendable {
     public let entry: @Sendable (Int32) -> ProcessEntry?
     public let allPIDs: @Sendable () -> [Int32]
+    /// Whether an audit token still names a running process (its PID and the PID's version).
+    public let alive: @Sendable (Data) -> Bool
 
-    public init(entry: @escaping @Sendable (Int32) -> ProcessEntry?, allPIDs: @escaping @Sendable () -> [Int32]) {
+    public init(entry: @escaping @Sendable (Int32) -> ProcessEntry?, allPIDs: @escaping @Sendable () -> [Int32],
+                alive: @escaping @Sendable (Data) -> Bool = { _ in true }) {
         self.entry = entry
         self.allPIDs = allPIDs
+        self.alive = alive
     }
 
     /// proc_pidinfo and proc_listallpids. The extension runs as root, so it reads every user's.
@@ -71,7 +83,8 @@ public struct ProcessTable: Sendable {
             let found = proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.size))
             guard found > 0 else { return [] }
             return pids.prefix(Int(found)).filter { $0 > 0 }
-        })
+        },
+        alive: { CodeIdentity.kernelKnows(auditToken: $0) })
 
     /// The PID in an audit token, as NEFilterFlow gives it; nil for anything else.
     public static func pid(auditToken: Data) -> Int32? {
@@ -548,18 +561,32 @@ public final class RunScopes: @unchecked Sendable {
         scopes.removeAll()
     }
 
+    /// The run of the process a flow's audit token names. A flow can reach the filter after its
+    /// process ended, and another process may hold that PID by then: the token carries the PID's
+    /// version, so the kernel must still know it once the parents are read. If it does, that
+    /// process held the PID all the while and the parents read are its own; if not, the flow is
+    /// in no run.
+    public func attribute(auditToken: Data, flow: UUID, process: String?, table: ProcessTable) -> RunTag? {
+        guard isActive, let pid = ProcessTable.pid(auditToken: auditToken) else { return nil }
+        return attribute(pid: pid, flow: flow, process: process, table: table) { table.alive(auditToken) }
+    }
+
     /// The run of the process `pid` names, through its parents; nil when it is in none. The
-    /// innermost run counts when one runs inside another.
-    public func attribute(pid: Int32, flow: UUID, process: String?, table: ProcessTable) -> RunTag? {
+    /// innermost run counts when one runs inside another. `stillTheSame` is asked once the
+    /// parents are read, and nothing is attributed when it says no.
+    public func attribute(pid: Int32, flow: UUID, process: String?, table: ProcessTable,
+                          stillTheSame: () -> Bool = { true }) -> RunTag? {
         guard isActive else { return nil }
         var chain: [ProcessKey] = []
         var current = pid
         while chain.count < Self.maximumDepth, current > 0, let entry = table.entry(current) {
+            // What sits at a parent's PID and started after the child is not the parent.
+            if let child = chain.last, !entry.key.startedBefore(child) { break }
             chain.append(entry.key)
             guard entry.parent > 0, entry.parent != current else { break }
             current = entry.parent
         }
-        guard !chain.isEmpty else { return nil }
+        guard !chain.isEmpty, stillTheSame() else { return nil }
         lock.lock(); defer { lock.unlock() }
         for (index, key) in chain.enumerated() {
             guard let id = scopeHolding(key) else { continue }
@@ -594,6 +621,8 @@ public final class RunScopes: @unchecked Sendable {
                 path.append(current)
                 if let id = scopeHolding(entry.key) { found = id; break }
                 guard entry.parent > 0, entry.parent != current else { break }
+                // As in attribute: what started after the child is not its parent.
+                if let parent = entries[entry.parent], !parent.key.startedBefore(entry.key) { break }
                 current = entry.parent
             }
             for step in path {

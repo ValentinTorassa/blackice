@@ -37,6 +37,32 @@ private func auditToken(of pid: pid_t) -> Data? {
 }
 
 struct CodeIdentityTests {
+    /// What `blackice run` asks before it counts a flow in a run: the token names a running
+    /// process, by its PID and the PID's version, and no longer once that process has ended.
+    @Test func theKernelKnowsATokenOnlyWhileItsProcessRuns() throws {
+        let own = try #require(ownAuditToken())
+        #expect(CodeIdentity.kernelKnows(auditToken: own) && ProcessTable.live.alive(own))
+        // This PID under another version: the process that had it before, or the next to get it.
+        var other = own
+        // The version is the token's eighth word.
+        other.withUnsafeMutableBytes {
+            $0.storeBytes(of: $0.loadUnaligned(fromByteOffset: 28, as: UInt32.self) &+ 1, toByteOffset: 28, as: UInt32.self)
+        }
+        #expect(!CodeIdentity.kernelKnows(auditToken: other))
+        #expect(!CodeIdentity.kernelKnows(auditToken: Data([1, 2, 3])))
+
+        let sleep = Process()
+        sleep.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        sleep.arguments = ["30"]
+        try sleep.run()
+        defer { if sleep.isRunning { sleep.terminate(); sleep.waitUntilExit() } }
+        let token = try #require(auditToken(of: sleep.processIdentifier))
+        #expect(CodeIdentity.kernelKnows(auditToken: token))
+        sleep.terminate()
+        sleep.waitUntilExit()
+        #expect(!CodeIdentity.kernelKnows(auditToken: token))
+    }
+
     /// An app updated while it runs: its program file is removed, and Security no longer finds the
     /// process. The identity checked while the file was there stays for that process image, also in
     /// a cache restored from disk in the same boot, and goes when the process exits.
