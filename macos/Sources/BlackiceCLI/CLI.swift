@@ -37,6 +37,9 @@ public enum Command: Equatable, Sendable {
     case menu(MenuRequest)
     /// `blackice report [--last 1h]`: the filter's flow log over the last `minutes`, summed up.
     case report(minutes: Int)
+    /// `blackice run --log -- COMMAND…`: runs the command and logs its connections and those of
+    /// everything it starts.
+    case run(command: [String])
 
     public var name: String {
         switch self {
@@ -55,6 +58,7 @@ public enum Command: Equatable, Sendable {
         case .agent, .connectAgent: return "agent"
         case .menu: return "menu"
         case .report: return "report"
+        case .run: return "run"
         }
     }
 }
@@ -147,6 +151,7 @@ public enum CLI {
       pending              what waits for an answer, and the approvals
       approve, deny        answer for one app and its hosts (Touch ID)
       report               what the filter dropped in the last hour
+      run --log -- CMD     log what one command, and all it starts, connects to
       agent connect NAME   let fx, claude-code, codex or opencode answer
       menu                 show blackice in the menu bar
       stop                 stop filtering and remove the extension (Touch ID)
@@ -163,7 +168,9 @@ public enum CLI {
                   "no file there yet, it asks a few questions first. A mode or answerer switched",
                   "with blackice mode or the menu since the last start stays while the file is",
                   "unchanged."],
-        "status": ["Usage: blackice status", "", "What blackice is doing: its mode, who answers and what waits."],
+        "status": ["Usage: blackice status", "",
+                   "What blackice is doing: its mode, who answers, what waits, and the commands",
+                   "blackice run --log is logging, each with the tail -f line for its log."],
         "mode": ["Usage: blackice mode accept-all|ask|block-all [--agent NAME]", "",
                  "How blackice treats new connections (Touch ID):",
                  "  accept-all     every connection goes through and is logged",
@@ -199,6 +206,12 @@ public enum CLI {
         "report": ["Usage: blackice report [--last 1h]", "",
                    "What the filter dropped, by reason and app, and in accept-all what ask mode",
                    "would have done. --last takes minutes or hours, such as 30m or 2h, at most 168h."],
+        "run": ["Usage: blackice run --log -- COMMAND [ARGUMENTS…]", "",
+                "Runs COMMAND in this terminal and logs every connection it opens, and those of",
+                "every program it starts, host included, to ~/Library/Logs/blackice/runs/. When",
+                "it ends, the hosts are summed up. blackice must be on, in any mode: each",
+                "connection is still decided by the mode and your rules, as for any app.",
+                "  --log   write the log (the one thing run does for now)"],
         "agent": ["Usage: blackice agent connect NAME [--model NAME] [--config PATH]",
                   "       blackice agent install|uninstall", "",
                   "  connect NAME   sets fx, claude-code, codex or opencode up to answer what",
@@ -224,8 +237,10 @@ public enum CLI {
     public static func parse(_ arguments: [String]) throws -> Command {
         guard let first = arguments.first else { throw UsageError("missing command") }
         let rest = Array(arguments.dropFirst())
-        // `blackice COMMAND --help` is `blackice help COMMAND`.
-        if commandHelp[first] != nil, first != "help", rest.contains(where: { $0 == "--help" || $0 == "-h" }) {
+        // `blackice COMMAND --help` is `blackice help COMMAND`. The command `run` starts keeps its own
+        // --help, after `--`.
+        let own = first == "run" ? Array(rest.prefix(while: { $0 != "--" })) : rest
+        if commandHelp[first] != nil, first != "help", own.contains(where: { $0 == "--help" || $0 == "-h" }) {
             return .help(first)
         }
         switch first {
@@ -300,6 +315,21 @@ public enum CLI {
                 throw UsageError("report: --last takes minutes or hours, such as 30m or 2h, at most 168h")
             }
             return .report(minutes: minutes)
+        case "run":
+            // What follows `--` is the command, word for word; before it, run's own options.
+            guard let dash = rest.firstIndex(of: "--") else {
+                throw UsageError("run: put the command after --, as in: blackice run --log -- claude")
+            }
+            let options = rest[..<dash]
+            if let unknown = options.first(where: { $0 != "--log" }) {
+                throw UsageError("run: unknown option '\(printable(unknown))'")
+            }
+            guard options.contains("--log") else {
+                throw UsageError("run: --log is what run does for now: blackice run --log -- COMMAND")
+            }
+            let command = Array(rest[rest.index(after: dash)...])
+            guard let program = command.first, !program.isEmpty else { throw UsageError("run: no command after --") }
+            return .run(command: command)
         case "approve":
             try noToken(rest, command: first)
             // --save is the one option with no value.
@@ -524,6 +554,13 @@ public enum CLI {
                                              interaction: interaction, machine: agents, stdout: stdout, stderr: stderr,
                                              heading: "4 · Connect \(agent)", fromFirstStart: true)
                 if connected == ExitCode.success {
+                    // Where to go next, as a first start with no agent ends. The setup loaded the
+                    // file with the agent's hook, and started the daemon that runs it.
+                    if case .success(let final) = loadConfig(path, readFile: readFile, stderr: { _ in }) {
+                        let example = AgentProfile.known.first(where: { $0.name == agent })?.executable ?? "claude"
+                        nextLines(mode: system.runningMode() ?? final.config.mode, config: final.config, daemonRunning: true,
+                                  example: example).forEach(stdout)
+                    }
                     offerMenuBar(menuBar, interaction: interaction, stdout: stdout, stderr: stderr)
                 }
                 return connected
@@ -557,6 +594,8 @@ public enum CLI {
             let received = system.receivedEvents(in: ReceivedEvents.window(minutes: minutes, before: now))
             FlowReport(logText: result.output).summary(last: reportSpan(minutes), received: received).forEach(stdout)
             return ExitCode.success
+        case .run(let command):
+            return system.run(command, output: SystemOutput(stdout: stdout, stderr: stderr))
         }
     }
 

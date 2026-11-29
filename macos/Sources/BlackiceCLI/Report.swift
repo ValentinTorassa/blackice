@@ -138,9 +138,11 @@ extension CLI {
     public static let turnedOffLine = "blackice is off: its filter is turned off (in System Settings, or by a blackice start " +
         "that did not finish). blackice start turns it on."
 
-    /// What `status` prints. `now` and `timeZone` place the time a run of hooks with no answer began.
-    public static func statusLines(_ report: StatusReport, now: Date = Date(), timeZone: TimeZone = .current) -> [String] {
-        var lines = filterLines(report, now: now, timeZone: timeZone)
+    /// What `status` prints. `now` and `timeZone` place the time a run of hooks with no answer began,
+    /// and when a run began; `uid` is the user whose runs it lists.
+    public static func statusLines(_ report: StatusReport, now: Date = Date(), timeZone: TimeZone = .current,
+                                   uid: UInt32 = getuid()) -> [String] {
+        var lines = filterLines(report, now: now, timeZone: timeZone, uid: uid)
         if let held = report.held {
             lines.append("  " + "network".padding(toLength: 11, withPad: " ", startingAt: 0) +
                 "no new connection gets through: macOS is still disconnecting the filter that stopped" +
@@ -149,7 +151,7 @@ extension CLI {
         return lines
     }
 
-    private static func filterLines(_ report: StatusReport, now: Date, timeZone: TimeZone) -> [String] {
+    private static func filterLines(_ report: StatusReport, now: Date, timeZone: TimeZone, uid: UInt32) -> [String] {
         let configuration: ProviderConfiguration
         switch report.filter {
         case .foreign(let owner):
@@ -203,6 +205,8 @@ extension CLI {
                 row("denied", Describe.count(pending.denials.count, "app and host", "apps and hosts") +
                     " a moment ago, dropped without asking: blackice pending")
             }
+            // In any mode: the person's own `blackice run --log` runs, and how to follow each log.
+            for run in pending.runs where run.uid == uid { row("logging", runLine(run, now: now, timeZone: timeZone)) }
         }
         row("rules", config.allow.isEmpty ? "none" : "\(config.allow.count)")
         if let approvals = report.pending?.approvals, !approvals.isEmpty { row("approvals", "\(approvals.count)") }
@@ -264,6 +268,18 @@ extension CLI {
             line += ": " + Describe.terminalSafe(reason.count > 100 ? String(reason.prefix(99)) + "…" : reason)
         }
         return line
+    }
+
+    /// `status`'s line for a run that is on: "claude (pid 4242) since 14:02, 68 connections: tail -f
+    /// ~/Library/Logs/blackice/runs/20261129-140210-claude.jsonl". The connections are counted as the
+    /// run's summary counts them at the end. A run is in the home of the user who started it,
+    /// and status lists only that user's.
+    static func runLine(_ run: RunSummary, now: Date, timeZone: TimeZone) -> String {
+        let started = clockTime(Date(timeIntervalSince1970: run.started), now: now, timeZone: timeZone)
+        let line = "\(run.name.map(Describe.terminalSafe) ?? "a command") (pid \(run.pid)) since \(started), " +
+            Describe.count(run.connections, "connection")
+        guard let log = run.log, RunSummary.isLogName(log) else { return line }
+        return line + ": tail -f ~/Library/Logs/blackice/runs/" + log
     }
 
     /// "14:02" on the day of `now`, "12 Nov 14:02" another day, in `timeZone`.
@@ -511,23 +527,26 @@ extension CLI {
 
     /// After the first start, once macOS has the extension: where to go next.
     public static func firstStartLines(_ configuration: ProviderConfiguration, daemonRunning: Bool) -> [String] {
-        func row(_ command: String, _ what: String) -> String {
-            "  " + Style.command(command.padding(toLength: max(26, command.count), withPad: " ", startingAt: 0)) + " " + what
-        }
-        var lines = ["", Style.heading("Next"), row("blackice status", "what blackice is doing")]
-        if configuration.mode != .ask {
-            lines.append(row("blackice mode ask", "hold what no rule covers until you or an agent answers"))
+        nextLines(mode: configuration.mode, config: configuration.config, daemonRunning: daemonRunning)
+    }
+
+    /// Where to go next, at the end of the first start: after the start itself, or after the agent
+    /// setup that follows it, where `example` is the agent's own command. The run works in every
+    /// mode and needs nothing set up, so it is offered in all of them.
+    public static func nextLines(mode: Mode, config: BlackiceConfig, daemonRunning: Bool, example: String = "claude") -> [String] {
+        var rows = [("blackice status", "what blackice is doing")]
+        if mode != .ask {
+            rows.append(("blackice mode ask", "hold what no rule covers until you or an agent answers"))
         } else {
-            if configuration.config.hooks.isEmpty {
-                lines.append(row("blackice agent connect fx", "let fx answer"))
-            }
-            lines.append(row("blackice pending", "what waits for an answer"))
+            if config.hooks.isEmpty { rows.append(("blackice agent connect fx", "let fx answer")) }
+            rows.append(("blackice pending", "what waits for an answer"))
         }
-        if !configuration.config.activeHooks.isEmpty, !daemonRunning {
-            lines.append(row("blackice agent install", "run your hooks"))
-        }
-        lines.append("  Docs: https://blackice-macos.vercel.app/docs")
-        return lines
+        if !config.activeHooks.isEmpty, !daemonRunning { rows.append(("blackice agent install", "run your hooks")) }
+        rows.append(("blackice run --log -- \(example)", "see what one command, and all it starts, connects to"))
+        let width = max(26, rows.map(\.0.count).max() ?? 0)
+        return ["", Style.heading("Next")]
+            + rows.map { "  " + Style.command($0.0.padding(toLength: width, withPad: " ", startingAt: 0)) + " " + $0.1 }
+            + ["  Docs: https://blackice-macos.vercel.app/docs"]
     }
 }
 

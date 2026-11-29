@@ -5,6 +5,7 @@
 //
 //   CLI     --pending(PendingRequest)-->    extension  --> PendingReply
 //   CLI     --answer(AnswerRequest)-->      extension  --> AnswerReply (after Touch ID)
+//   CLI     --run(RunRequest)-->            extension  --> RunReply (start, read, end)
 //   daemon  --register(RegisterRequest)-->  extension  --> RegisterReply (with the configuration)
 //   daemon  --answer(AnswerRequest)-->      extension  --> AnswerReply (a hook's, with the token)
 //   daemon  <--receive(DaemonMessage)--     extension      (events and verdicts, same connection)
@@ -33,6 +34,9 @@ import Foundation
     func answer(_ request: Data, reply: @escaping (Data) -> Void)
     /// ForgetRequest -> AnswerReply: `blackice deny --all`, which forgets every approval.
     func forget(_ request: Data, reply: @escaping (Data) -> Void)
+    /// RunRequest -> RunReply: `blackice run`. A run is rooted at a child of the process that
+    /// starts it, belongs to the connection it was started on, and ends with it.
+    func run(_ request: Data, reply: @escaping (Data) -> Void)
 }
 
 /// Exported by the daemon on its connection to the extension.

@@ -49,6 +49,13 @@ public final class FilterClient {
         }
     }
 
+    /// `blackice run`. Keep the same client for the whole run: the run ends with its connection.
+    public func run(_ request: RunRequest) throws -> RunReply {
+        try call(RunReply.self) { proxy, done in
+            proxy.run(try Messages.encode(request), reply: done)
+        }
+    }
+
     private func call<Reply: CheckedMessage>(_ type: Reply.Type,
                                              _ send: (FilterServiceXPC, @escaping (Data) -> Void) throws -> Void) throws -> Reply {
         let box = ReplyBox()

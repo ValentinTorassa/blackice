@@ -8,11 +8,12 @@ any app, and has three modes:
 - `ask` holds any connection no rule covers until you, or an agent such as Claude Code or
   [fx](https://github.com/vercel-labs/fx), approve or deny it.
 
-A menu bar icon shows the mode and what waits. Starting, stopping, switching modes and answering take Touch ID.
+A menu bar icon shows the mode and what waits. In any mode, `blackice run --log -- COMMAND` logs what one command,
+and every program it starts, connects to. Starting, stopping, switching modes and answering take Touch ID.
 
 Docs: [blackice-macos.vercel.app](https://blackice-macos.vercel.app)
 
-1.1.1 has run on one Mac, a MacBook Air with macOS 27.0.1; macOS 14 and 15 are not tested yet. A `blackice.toml`
+1.2.0 has run on one Mac, a MacBook Air with macOS 27.0.1; macOS 14 and 15 are not tested yet. A `blackice.toml`
 that works in 1.0 keeps working in every 1.x. Each run is recorded in [`evidence/`](evidence/),
 each release in [CHANGELOG.md](CHANGELOG.md), and the open problems in [`docs/plan.md`](docs/plan.md).
 
@@ -47,6 +48,18 @@ sample connection, a rule that lets it reach its model, and its hook. Its tools 
 - `opencode`: [opencode](https://opencode.ai/docs), with a provider you pick ([`integrations/opencode/`](integrations/opencode/))
 
 [`integrations/eval/run.sh`](integrations/eval/run.sh) runs any of them over the same 44 cases, and 12 more with an owner's notes (`CASES=cases-notes.json`).
+
+## One command's connections
+
+```console
+$ blackice run --log -- claude
+```
+
+runs claude in your terminal and logs every connection it opens, and those of every program it starts, with the host,
+to `~/Library/Logs/blackice/runs/`. While it runs, `blackice status` and the menu bar list it, with its log, which
+`tail -f` follows; when it ends, the hosts are summed up. It works in any mode and takes no Touch ID: the run changes
+no verdict. It is a log, not a sandbox: work handed to another process is not in it. The [CLI docs](https://blackice-macos.vercel.app/docs/cli#one-commands-connections)
+have what each line holds and what the run leaves out.
 
 ## Safety approach
 

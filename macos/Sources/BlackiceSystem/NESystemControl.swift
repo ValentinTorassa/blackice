@@ -491,6 +491,37 @@ public final class NESystemControl: SystemControlling {
         }
     }
 
+    /// `blackice run --log`: one XPC connection for the whole run, which ends with it. No Touch ID:
+    /// a run changes no verdict, and logs only connections of a process this binary starts.
+    public func run(_ command: [String], output: SystemOutput) -> Int32 {
+        guard Self.isSignedHost(), let teamID = CodeIdentity.current()?.teamID else {
+            output.stderr(UnsignedSystem.refusal("run"))
+            return ExitCode.unavailable
+        }
+        guard let mode = runningMode() else {
+            output.stderr("blackice is off, so nothing would log the connections. Start it with: blackice start")
+            return ExitCode.unavailable
+        }
+        // After an upgrade and before `blackice start`, macOS still runs the old build's extension,
+        // which this build cannot reach: say what finishes the upgrade before the command starts.
+        if let upgrade = Self.unreachableUpgrade() {
+            output.stderr("blackice run: cannot reach blackice's filter. " + upgrade.hint)
+            return ExitCode.unavailable
+        }
+        let client: FilterClient
+        do {
+            client = try FilterClient(teamID: teamID)
+        } catch {
+            output.stderr("Cannot reach blackice's filter (\(error)). Is it on? blackice status")
+            return ExitCode.unavailable
+        }
+        let channel = RunChannel(start: { try client.run($0) },
+                                 read: { try client.run(.read(scope: $0, after: $1)) },
+                                 end: { _ = try? client.run(.end(scope: $0)) })
+        let home = (try? UserAccount.current())?.homeURL ?? URL(fileURLWithPath: NSHomeDirectory())
+        return RunCommand.execute(command, mode: mode, channel: channel, home: home, output: output)
+    }
+
     /// A person confirms with Touch ID first, and the extension trusts that claim only because the
     /// connection's code signing requirement proves it comes from this signed binary. Hooks do not
     /// come through here: the daemon sends their answers itself, with the event's token.

@@ -44,6 +44,12 @@
 // and its log line adds what ask mode would have decided (FilterPolicy.dryRun), for `blackice
 // report`. Nothing is held, read, looked up or asked for it.
 //
+// `blackice run --log`, also compiled only: while a run is on, each new flow is named by the
+// process it is for, through its parents (RunScopes.attribute), and each log line of a flow of
+// the run is kept for the CLI that started it, host included (RunRecord). The run changes no
+// verdict. In accept-all the system resolver's answers are read while a run is on, as in the
+// other modes, so the run's connections by address carry the names they were looked up for.
+//
 // A dropped flow fails in the app with "Bad file descriptor" (EBADF) on connect, as ssh showed on
 // a Mac: NEFilterNewFlowVerdict.drop() and NEFilterDataVerdict.drop() take no error code, and
 // macOS's content filter offers no verdict that refuses with another one.
@@ -102,6 +108,10 @@ final class FilterDataProvider: NEFilterDataProvider, FilterServiceHandler {
     private let dnsLock = NSLock()
     private var dnsFlows = DNSFlowTable<UUID, NEFilterSocketFlow>()
     private let dnsNames = DNSNameTable()
+
+    // `blackice run`. RunScopes has a lock of its own and takes no other.
+    private let runs = RunScopes()
+    private let processes = ProcessTable.live
 
     private struct Held {
         let flow: NEFilterSocketFlow
@@ -262,6 +272,7 @@ final class FilterDataProvider: NEFilterDataProvider, FilterServiceHandler {
             self.saveApprovals(force: true)
             self.saveVerified(force: true)
             self.addresses.removeAll()
+            self.runs.removeAll()
             self.dnsLock.lock()
             let reading = self.dnsFlows.removeAll()
             self.dnsLock.unlock()
@@ -312,6 +323,12 @@ final class FilterDataProvider: NEFilterDataProvider, FilterServiceHandler {
             }
             askLock.unlock()
         }
+        // The run of the process the flow is for, through its parents: nothing is read without one.
+        let run = runs.isActive
+            ? flow.sourceAppAuditToken.flatMap(ProcessTable.pid(auditToken:)).flatMap {
+                runs.attribute(pid: $0, flow: flow.identifier, process: kernelPath, table: processes)
+            }
+            : nil
         let facts = FlowFacts(direction: direction, identity: identity,
                               internetSocket: internet && (tcp || udp), tcp: tcp,
                               hostname: socket?.remoteHostname, port: port,
@@ -319,13 +336,18 @@ final class FilterDataProvider: NEFilterDataProvider, FilterServiceHandler {
                               process: flow.sourceProcessAuditToken.map { CodeIdentity.resolve(auditToken: $0) },
                               dnsNames: names, dnsAliases: aliases,
                               executablePath: executablePath,
-                              scriptScope: scriptScope, title: title, restored: restored)
+                              scriptScope: scriptScope, title: title, restored: restored, run: run)
         let paused = Paused(flow: flow, facts: facts, serverName: nil, echPresent: false, stage: .newFlow,
                             generation: snapshot?.generation ?? 0)
         // Accept-all's dry run of ask mode, for the log line only: it changes nothing for the flow.
         let would = snapshot.flatMap { FilterPolicy.dryRun(facts, snapshot: $0) }
         askLock.lock()
-        let verdict = FilterPolicy.decide(facts, snapshot: snapshot, context: context(now: Self.now, scope: facts.scriptScope))
+        var verdict = FilterPolicy.decide(facts, snapshot: snapshot, context: context(now: Self.now, scope: facts.scriptScope))
+        // In accept-all the resolver's answers are read only while a run is on, for the names of its
+        // connections; every byte still passes (dnsData).
+        if case .allow(reason: "system_resolver") = verdict, snapshot?.mode == .acceptAll, runs.isActive {
+            verdict = .learnNames
+        }
         let decided = paused.checked(by: verdict)
         let (step, after) = place(verdict, decided, snapshot, now: Self.now, would: would)
         askLock.unlock()
@@ -438,9 +460,10 @@ final class FilterDataProvider: NEFilterDataProvider, FilterServiceHandler {
     }
 
     /// A DNS flow of the system resolver: every byte passes, whatever the reader makes of it.
-    /// nil for any other flow. In accept-all, or with no configuration, the flow is let go.
+    /// nil for any other flow. In accept-all with no run on, or with no configuration, the flow is
+    /// let go.
     private func dnsData(_ flow: NEFilterFlow, offset: Int, bytes: Data, outbound: Bool) -> NEFilterDataVerdict? {
-        let learning = snapshots.read().map { $0.mode != .acceptAll } ?? false
+        let learning = snapshots.read().map { $0.mode != .acceptAll || runs.isActive } ?? false
         dnsLock.lock()
         let result: DNSFlowTable<UUID, NEFilterSocketFlow>.DataResult
         if learning {
@@ -523,7 +546,9 @@ final class FilterDataProvider: NEFilterDataProvider, FilterServiceHandler {
             log(facts, verdict, snapshot, serverName: paused.serverName, would: would)
             return (.allow, .nothing)
         case .learnNames:
-            log(facts, verdict, snapshot, serverName: paused.serverName)
+            // `would` too: in accept-all a run makes the resolver's flows read (handleNewFlow), and
+            // their line keeps the dry run `blackice report` counts.
+            log(facts, verdict, snapshot, serverName: paused.serverName, would: would)
             return (.learnNames, .nothing)
         case .drop:
             return drop(paused, verdict, snapshot, now: now, would: would)
@@ -743,9 +768,11 @@ final class FilterDataProvider: NEFilterDataProvider, FilterServiceHandler {
 
     func pendingReply() -> PendingReply {
         let now = Self.now
+        // Read before the ask lock, so the two locks are never held together here.
+        let running = runs.summaries()
         askLock.lock(); defer { askLock.unlock() }
         return PendingReply(events: ask.pending.summaries(now: now), approvals: ask.approvals.summaries(now: now),
-                            denials: ask.denials.summaries(now: now))
+                            denials: ask.denials.summaries(now: now), runs: running)
     }
 
     func answer(_ request: AnswerRequest) -> AnswerReply {
@@ -768,6 +795,21 @@ final class FilterDataProvider: NEFilterDataProvider, FilterServiceHandler {
         lifecycle.async { [weak self] in self?.saveApprovals() }
         control("answer", "forget touch_id forgotten \(count)")
         return .forgotten(count)
+    }
+
+    /// `blackice run`: RunScopes checks that the root is the peer's own child.
+    func run(_ request: RunRequest, peer: RunPeer) -> RunReply {
+        let reply = runs.handle(request, peer: peer, table: processes)
+        if request.action != .read || reply.status == .refused {
+            control("run", "\(request.action.rawValue) \(reply.reason) runs \(runs.count)")
+        }
+        return reply
+    }
+
+    func runsEnded(owner: ObjectIdentifier) {
+        let before = runs.count
+        runs.end(owner: owner)
+        if runs.count != before { control("run", "connection_ended runs \(runs.count)") }
     }
 
     // MARK: - Maintenance
@@ -812,6 +854,8 @@ final class FilterDataProvider: NEFilterDataProvider, FilterServiceHandler {
             if resumed != nil { self.resumable = nil }
             self.askLock.unlock()
             if let resumed { self.control("flows_resumed", "\(resumed)") }
+            // A run's processes, read while they live: one whose parent exits stays in the run.
+            self.runs.refresh(table: self.processes)
             self.maintenanceTicks += 1
             if self.maintenanceTicks % 60 == 0 {
                 self.saveIdentities()
@@ -995,6 +1039,13 @@ final class FilterDataProvider: NEFilterDataProvider, FilterServiceHandler {
                      serverName: String? = nil, would: String? = nil) {
         let line = FlowLogLine(flow: facts, verdict: verdict, snapshot: snapshot, serverName: serverName, would: would)
         flowLog.notice("flow \(line.publicText, privacy: .public) \(line.json(), privacy: .private)")
+        // A copy for the run's own log, which the person who started the command reads.
+        if let tag = facts.run, RunRecord.counts(facts) {
+            runs.record(tag) { seq in
+                RunRecord(seq: seq, time: Date().timeIntervalSince1970, tag: tag, flow: facts, verdict: verdict,
+                          snapshot: snapshot, serverName: serverName)
+            }
+        }
     }
 
     private func control(_ event: String, _ detail: String) {

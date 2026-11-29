@@ -196,6 +196,11 @@ public enum DaemonPaths {
         home.appendingPathComponent("Library/Logs/blackice", isDirectory: true)
     }
 
+    /// ~/Library/Logs/blackice/runs, private (0700): one log per `blackice run --log`.
+    public static func runLogDirectory(home: URL) -> URL {
+        logDirectory(home: home).appendingPathComponent("runs", isDirectory: true)
+    }
+
     /// The JSONL event log.
     public static func eventLog(home: URL) -> URL {
         logDirectory(home: home).appendingPathComponent("events.jsonl")

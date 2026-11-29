@@ -198,6 +198,30 @@ struct MenuPresentationTests {
         #expect(!blocking.contains { $0.key == "waiting.section" })
     }
 
+    /// The person's own runs, in any mode, under Logging; choosing one shows its log.
+    @Test func aRunThatIsOnShowsUnderLogging() throws {
+        let accept = try saved(.acceptAll)
+        let runs = [RunSummary(pid: 4242, uid: 501, name: "claude", log: "20261129-140210-claude.jsonl", started: 1_795_900_000,
+                               connections: 68),
+                    RunSummary(pid: 4300, uid: 501, name: nil, log: nil, started: 1_795_900_001, connections: 1),
+                    RunSummary(pid: 5000, uid: 502, name: "npm", log: "20261129-140300-npm.jsonl", started: 1_795_900_002,
+                               connections: 3)]
+        let pending = PendingReply(events: [], approvals: [], active: accept, runs: runs)
+        let mine = MenuContext(version: "1.2.0 (build 68)", uid: 501)
+        let entries = MenuPresentation.menu(MenuSnapshot(filter: .on(saved: accept, hooks: 0), pending: pending), mine)
+        let logging = entries.filter { $0.key.hasPrefix("run.") }
+        #expect(entries.contains { $0.key == "runs.section" && $0.title == "Logging" })
+        #expect(logging.map(\.title) == ["claude", "pid 4300"])
+        #expect(logging.map(\.detail) == ["68 connections", "1 connection"])
+        #expect(logging[0].kind == .command(.showLog("20261129-140210-claude.jsonl")) && logging[0].enabled)
+        // With no log named, the line only informs.
+        #expect(logging[1].kind == .note && !logging[1].enabled)
+        // Another user's runs, or none: no section at all.
+        let theirs = MenuPresentation.menu(MenuSnapshot(filter: .on(saved: accept, hooks: 0), pending: pending),
+                                           MenuContext(version: nil, uid: 503))
+        #expect(!theirs.contains { $0.key.hasPrefix("run") })
+    }
+
     /// A connection with no name waits under its address, written as blackice pending writes it.
     @Test func aConnectionWithNoNameWaitsUnderItsAddress() throws {
         let ask = try saved(.ask)

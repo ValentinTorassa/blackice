@@ -36,7 +36,8 @@ public enum Messages {
     /// Bumped on any change to a message; both ends must agree. 2: the register reply carries the
     /// configuration, and events carry its generation. 3: the pending reply names the
     /// configuration the extension decides with. 4: the pending reply lists the remembered denials.
-    public static let version = 4
+    /// 5: run requests (`blackice run`), and the pending reply lists the runs that are on.
+    public static let version = 5
     /// The limit of a message that sets none of its own. The pending reply and the register reply
     /// set theirs from the largest content their checks accept.
     public static let maximumBytes = 262_144
@@ -358,6 +359,7 @@ public struct PendingReply: CheckedMessage, Equatable {
         + AskLimits.events * (1024 + 2 * Messages.jsonStringBytes(HookEvent.maximumPathBytes)
                               + Messages.jsonStringBytes(HookEvent.maximumTitleBytes))
         + 2 * ApprovalTable.maximumEntries * (1024 + Messages.jsonStringBytes(HookEvent.maximumPathBytes))
+        + RunScopes.maximumRuns * RunSummary.maximumBytes
 
     public let version: Int
     public let events: [PendingSummary]
@@ -366,29 +368,34 @@ public struct PendingReply: CheckedMessage, Equatable {
     public let denials: [ApprovalSummary]
     /// The configuration the extension decides with now; nil when it holds none.
     public let active: ActiveConfiguration?
+    /// The `blackice run --log` runs that are on, of every user.
+    public let runs: [RunSummary]
 
     public init(events: [PendingSummary], approvals: [ApprovalSummary], denials: [ApprovalSummary] = [],
-                active: ActiveConfiguration? = nil) {
+                active: ActiveConfiguration? = nil, runs: [RunSummary] = []) {
         version = Messages.version
         self.events = events
         self.approvals = approvals
         self.denials = denials
         self.active = active
+        self.runs = runs
     }
 
     /// The same lists, naming the configuration the extension decides with.
     public func deciding(with configuration: ProviderConfiguration?) -> PendingReply {
-        PendingReply(events: events, approvals: approvals, denials: denials, active: configuration.map(ActiveConfiguration.init))
+        PendingReply(events: events, approvals: approvals, denials: denials, active: configuration.map(ActiveConfiguration.init),
+                     runs: runs)
     }
 
-    /// At most as many events, approvals and denials as the extension holds, each in the form it
-    /// writes.
+    /// At most as many events, approvals, denials and runs as the extension holds, each in the
+    /// form it writes.
     public func validate(now: Date) throws {
         guard events.count <= AskLimits.events, approvals.count <= ApprovalTable.maximumEntries,
-              denials.count <= ApprovalTable.maximumEntries else {
+              denials.count <= ApprovalTable.maximumEntries, runs.count <= RunScopes.maximumRuns else {
             throw MessageError("pending", "has too many entries")
         }
         try active?.validate()
+        for run in runs { try run.validate() }
         for event in events {
             guard validEventID(event.id), event.app.identity != nil, IPAddress(event.ip)?.description == event.ip,
                   validEventHost(event.host, ip: event.ip), event.secondsLeft >= 0, event.connections >= 0,

@@ -23,7 +23,7 @@ function getSourcePath(href: string): string {
 function convertComponents(source: string): string {
   return source
     .replace(/<Status\s*\/>/g, docsStatusMarkdown())
-    .replace(/<(FigArchitecture|FigAsk)\s+n=\{(\d+)\}\s*\/>/g, (_m, name: string, n: string) =>
+    .replace(/<(FigArchitecture|FigAsk|FigRun)\s+n=\{(\d+)\}\s*\/>/g, (_m, name: string, n: string) =>
       `> **Figure ${n}.** ${figureText[name as keyof typeof figureText]}`,
     )
     .replace(/<Callout>\s*\n([\s\S]*?)\n<\/Callout>/g, (_m, body: string) =>
