@@ -1,4 +1,5 @@
 import { CodeBlock } from '@/components/docs/code-block'
+import { FigRun } from '@/components/docs/figures'
 import { FastLink } from '@/components/fast-link'
 import { DemoVideo } from '@/components/landing/demo-video'
 import { FlowDiagram } from '@/components/landing/flow-diagram'
@@ -110,6 +111,9 @@ export default function Home() {
             </FastLink>{' '}
             say what each line of the log holds.
           </p>
+          <div className="mb-4">
+            <FigRun caption={false} />
+          </div>
           <CodeBlock code={oneCommand.command}>{oneCommand.example}</CodeBlock>
         </Section>
 

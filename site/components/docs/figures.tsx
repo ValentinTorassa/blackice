@@ -67,7 +67,21 @@ function T({ x, y, c = 'f-lbl', anchor, children }: { x: number; y: number; c?: 
   )
 }
 
-function Fig({ n, name, viewBox, children }: { n?: number; name: keyof typeof figureText; viewBox: string; children: ReactNode }) {
+/* `caption={false}` leaves the caption out where the text around the figure
+   already says it, as on the landing page. */
+function Fig({
+  n,
+  name,
+  viewBox,
+  caption = true,
+  children,
+}: {
+  n?: number
+  name: keyof typeof figureText
+  viewBox: string
+  caption?: boolean
+  children: ReactNode
+}) {
   return (
     <figure>
       <div className="overflow-x-auto rounded-xl border border-border bg-card p-5">
@@ -75,10 +89,12 @@ function Fig({ n, name, viewBox, children }: { n?: number; name: keyof typeof fi
           {children}
         </svg>
       </div>
-      <figcaption className="mt-3 text-sm text-muted-foreground">
-        {n ? <b className="mr-2 font-mono text-xs font-normal text-foreground">Figure {n}</b> : null}
-        {figureText[name]}
-      </figcaption>
+      {caption ? (
+        <figcaption className="mt-3 text-sm text-muted-foreground">
+          {n ? <b className="mr-2 font-mono text-xs font-normal text-foreground">Figure {n}</b> : null}
+          {figureText[name]}
+        </figcaption>
+      ) : null}
     </figure>
   )
 }
@@ -184,6 +200,60 @@ export function FigArchitecture({ n }: { n?: number }) {
       <Line p={p} tone="ok" d="M330 212 L330 154" />
       <T x={338} y={188} c="f-lbl f-txt-ok">
         XPC, Touch ID
+      </T>
+    </Fig>
+  )
+}
+
+// One run of `blackice run --log`: whose connections are in the log, and who writes it.
+export function FigRun({ n, caption }: { n?: number; caption?: boolean }) {
+  const p = 'fn'
+  return (
+    <Fig n={n} name="FigRun" viewBox="0 0 720 332" caption={caption}>
+      <Defs p={p} />
+      <Box x={10} y={10} w={262} h={52} title="blackice run --log -- claude" sub="starts the command, writes the log" />
+      <Box x={520} y={10} w={190} h={52} title="runs/…-claude.jsonl" sub="one JSON line each" />
+      <Line p={p} tone="ok" d="M272 24 L518 24" />
+      <T x={395} y={16} c="f-lbl f-txt-ok" anchor="middle">
+        writes
+      </T>
+
+      <rect x="10" y="100" width="250" height="132" rx="12" className="f-scope" />
+      <T x={26} y={122} c="f-h">
+        the run
+      </T>
+      <T x={26} y={138} c="f-s">
+        the command and all it starts
+      </T>
+      <Box x={26} y={166} w={78} h={30} title="claude" />
+      <Box x={126} y={150} w={56} h={28} title="git" />
+      <Box x={196} y={150} w={56} h={28} title="ssh" />
+      <Box x={126} y={192} w={56} h={28} title="curl" />
+      <Line p={p} d="M104 181 L115 181 L115 164 L124 164" />
+      <Line p={p} d="M115 181 L115 206 L124 206" />
+      <Line p={p} d="M182 164 L194 164" />
+      <Line p={p} d="M60 62 L60 98" />
+      <T x={68} y={84}>
+        starts it
+      </T>
+
+      <Box x={350} y={134} w={180} h={64} title="network extension" sub="decides, as for any app" tone="key" />
+      <Line p={p} d="M260 166 L348 166" />
+      <T x={304} y={158} anchor="middle">
+        connections
+      </T>
+      <Box x={590} y={140} w={120} h={52} title="the host" sub="when allowed" />
+      <Line p={p} d="M530 166 L588 166" />
+
+      <Line p={p} tone="ok" d="M410 134 L410 46 L274 46" />
+      <T x={342} y={62} c="f-lbl f-txt-ok" anchor="middle">
+        the run&apos;s records
+      </T>
+
+      <Box x={10} y={270} w={250} h={52} title="another app" sub="not started by the command" />
+      <Line p={p} d="M260 296 L460 296 L460 200" />
+      <T x={360} y={288} anchor="middle">
+        not in the log
       </T>
     </Fig>
   )

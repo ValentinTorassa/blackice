@@ -3,7 +3,7 @@ import type { ComponentPropsWithoutRef } from 'react'
 
 import { Callout, Status } from '@/components/docs/callout'
 import { CodeBlock } from '@/components/docs/code-block'
-import { FigArchitecture, FigAsk } from '@/components/docs/figures'
+import { FigArchitecture, FigAsk, FigRun } from '@/components/docs/figures'
 import { FastLink } from '@/components/fast-link'
 
 type DocsHeadingProps = ComponentPropsWithoutRef<'h2'> & { as: 'h2' | 'h3' }
@@ -71,6 +71,7 @@ export function useMDXComponents(components: MDXComponents): MDXComponents {
     Status,
     FigArchitecture,
     FigAsk,
+    FigRun,
     ...components,
   }
 }

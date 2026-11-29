@@ -35,7 +35,23 @@ An interpreter's answers are bound to its script. When an agent approves python 
 
 `blackice run --log -- claude` starts claude suspended, asks the filter to hold a run for it, and only then lets it go, so its first connection is in the log. A connection belongs to the run when the process it is for is the command or a program it started, through any number of parents. A program left running after its parent exits stays in the run when blackice saw it before: at one of its connections, or at the scan of the run's processes the filter makes every second. A program that runs as another user is in it too, as with `blackice run --log -- sudo make install`. The run ends when the command does: what a program it left running connects to after that is not logged, and a connection that still waits for an answer then is summed up as waiting.
 
+<FigRun n={1} />
+
 Each line of the log is one decision the filter logged for a connection of the run: `ts`, `pid`, `process`, `app` (the code signature, as `pending` names it), `verdict`, `reason`, `host`, `names`, `ip`, `port`, `proto`, `loopback`, `mode`, `seq` and `flow`, which ties together the lines of one connection: in ask mode it waits (`ask`), then goes through or is dropped. `host` is the TLS server name, the name the app connected to, or the one name a DNS answer gave the address; `names` lists every name the answers gave it, several for a shared address. In accept-all, while a run is on, blackice reads the system resolver's answers as it does in the other modes, so that a connection made by address carries the name it was looked up for.
+
+The log is JSON Lines, so `jq` reads it. The hosts of the last run, the most used first, then what was dropped in it and why:
+
+```console
+$ log=$(ls -t ~/Library/Logs/blackice/runs/*.jsonl | head -1)
+$ jq -r '.host // .ip' "$log" | sort | uniq -c | sort -rn
+  32 mcp-proxy.anthropic.com
+  24 api.anthropic.com
+   2 http-intake.logs.us5.datadoghq.com
+   2 github.com
+$ jq -r 'select(.verdict == "drop") | [.ts, .host // .ip, .reason] | @tsv' "$log"
+```
+
+A connection with no name has no `host`, so both read its `ip` then.
 
 While a run is on, `blackice status` lists it, with the line that follows its log as it grows:
 
