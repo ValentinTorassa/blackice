@@ -392,9 +392,20 @@ struct RunTallyTests {
 
     @Test func itSaysWhenTheCommandWasKilledOrRecordsWentMissing() {
         let lines = RunTally().lines(program: "make", status: 130, signal: 2, logPath: "x", lost: 7, failure: "the filter stopped")
-        #expect(lines.first == "blackice: make was ended by signal 2: no connections to no hosts")
+        #expect(lines.first == "blackice: make was ended by signal 2: no connections")
         #expect(lines.contains { $0.contains("7 of the oldest records were lost") })
         #expect(lines.contains { $0.contains("stopped coming (the filter stopped)") })
+    }
+
+    @Test func aCommandThatOpenedNothingSaysSoOnce() {
+        let none = RunTally().lines(program: "true", status: 0, signal: 0, logPath: "x", lost: 0, failure: nil)
+        #expect(none == ["blackice: true exited with status 0: no connections", "  Log: x"])
+        // Only this Mac: the loopback line below says what there was.
+        var tally = RunTally()
+        tally.add(record(1, host: nil, ip: "127.0.0.1", port: 8080, loopback: true))
+        let local = tally.lines(program: "node", status: 0, signal: 0, logPath: "x", lost: 0, failure: nil)
+        #expect(local == ["blackice: node exited with status 0: no connections to other hosts",
+                          "  1 connection to this Mac (loopback)", "  Log: x"])
     }
 
     @Test func manyHostsAreCut() {

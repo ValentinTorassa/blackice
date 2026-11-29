@@ -305,7 +305,9 @@ public struct RunTally: Equatable {
     static func waits(_ flow: Flow) -> Bool { flow.verdict != "allow" && flow.verdict != "drop" }
 
     /// "claude exited with status 0: 42 connections to 11 hosts, 2 dropped, 1 still waiting for an
-    /// answer", then a line per host, the most used first, at most `limit`.
+    /// answer", then a line per host, the most used first, at most `limit`. A command that opened
+    /// none: "true exited with status 0: no connections", or "no connections to other hosts" when
+    /// it only talked to this Mac.
     public func lines(program: String, status: Int32, signal: Int32, logPath: String, lost: Int, failure: String?,
                       limit: Int = 12) -> [String] {
         let ended = signal == 0 ? "\(program) exited with status \(status)" : "\(program) was ended by signal \(signal)"
@@ -315,8 +317,10 @@ public struct RunTally: Equatable {
         let waiting = outside.filter(Self.waits).count
         var byHost: [String: [Flow]] = [:]
         for flow in outside { byHost[flow.host, default: []].append(flow) }
-        var lines = ["blackice: \(ended): " + Describe.count(outside.count, "connection") + " to " +
-                     Describe.count(byHost.count, "host") + (dropped > 0 ? ", \(dropped) dropped" : "") +
+        let total = outside.isEmpty
+            ? (local > 0 ? "no connections to other hosts" : "no connections")
+            : Describe.count(outside.count, "connection") + " to " + Describe.count(byHost.count, "host")
+        var lines = ["blackice: \(ended): " + total + (dropped > 0 ? ", \(dropped) dropped" : "") +
                      (waiting > 0 ? ", \(waiting) still waiting for an answer" : "")]
         let hosts = byHost.sorted { $0.value.count != $1.value.count ? $0.value.count > $1.value.count : $0.key < $1.key }
         let width = min(40, hosts.prefix(limit).map { $0.key.count }.max() ?? 0)
