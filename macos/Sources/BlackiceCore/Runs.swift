@@ -465,8 +465,8 @@ public final class RunScopes: @unchecked Sendable {
         /// what the hello decided, seconds later. Up to 1.2.0 it counted twice here, so `status`
         /// and the menu showed more connections than the summary at the end, which counts a flow
         /// once (RunTally).
-        private var counted: Set<String> = []
-        private var countedOrder: [String] = []
+        var counted: Set<String> = []
+        var countedOrder: [String] = []
         static let remembered = 4096
 
         /// True the first time `flow` is counted.
