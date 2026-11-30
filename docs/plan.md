@@ -359,6 +359,20 @@ and each run on a Mac is recorded in [`evidence/`](../evidence/).
   the programs a hook runs still load files from their homes that any program of the user can change, such as
   Codex's `AGENTS.md` and fx's rules and skills (see "Self-approval"); their instructions and the event come from
   the daemon.
+- **Accept-all while an agent is set up.** In ask or block-all mode an agent's installer, its sign-in and its test
+  would wait for an answer nobody gives yet, so `blackice agent connect` switches to accept-all first (Touch ID),
+  and its last step loads the file again. A setup that fails or is interrupted switches back to the mode it put
+  off: Control-C, SIGQUIT, SIGTERM, SIGHUP and SIGPIPE are caught for that. Two cases stay in accept-all.
+  The switch back takes Touch ID once more, and when that is refused the command says that blackice is still in
+  accept-all and how to leave it. And a setup that is killed (SIGKILL, a crash) switches nothing back: the switch
+  was saved as `blackice mode` saves one, the extension keeps no end for it, and it lasts, across restarts too,
+  until `blackice mode` changes it; `blackice start` keeps a switch while the file is as it was at the last start
+  (see "Start keeps a switch" under the decisions). `blackice status` and the menu show the mode meanwhile. A
+  program of the user cannot open that window, which takes Touch ID, but it can kill the setup while the window is
+  open, and what the owner allowed for the setup then stays allowed. A first `start` whose agent setup fails stays
+  in accept-all on purpose, since nothing was filtered before it, and says so ([`install.md`](install.md)). A
+  switch that the extension ends by itself is not built. Reported by deepsec, and read again against 1.2.1 on 30
+  November 2026.
 - **Prompt injection.** Host names, app names and TLS server names are chosen by whoever opens the connection, and
   they reach the model's prompt. Events carry them as structured fields. A hook's only accepted answers are a
   `deny` line or an `approve` line with a duration of at most 24 h, and the app and host come from the event, not
@@ -645,5 +659,22 @@ and each run on a Mac is recorded in [`evidence/`](../evidence/).
   left to start (or the whole timeout, when that is shorter), the 2 s grace period, the 4 KiB of stderr kept per
   hook and the 64 KiB of stdout read for its answer are first guesses, set in code rather than in `blackice.toml`.
 - **Log rotation.** The event log only grows. Rotation, or leaving it to newsyslog, is not decided.
+- **A save of `blackice.toml` at the moment an editor saves it.** `agent connect` and `approve --save` rewrite the
+  file through a temporary file and a rename, and only while it still holds the text they read. Since 1.0.3 the
+  check and the rename run under a lock on `.blackice.toml.lock` beside the file, so of two blackice commands that
+  read the same text only the first writes. An editor takes no such lock: one that saves between the check and the
+  rename has its text replaced by blackice's, and no copy of it is kept. On a file system without `flock` the lock
+  is skipped, and two blackice commands are back to the check alone. The lock is beside the path the command was
+  given, so one file reached by two paths, a symbolic link and the file it points at, has two locks. What can be
+  lost is an edit, never a decision: the filter decides on the configuration saved with Touch ID, not on the file.
+  Reported by deepsec as a bug, and read again against 1.2.1 on 30 November 2026.
+- **The npm package.** `packaging/npm/` is not published, and two things in it are open until it is. It takes the
+  zip's SHA-256 from the `.sha256` file of the same release, and checks the app's signature, its notarization and
+  its version, with no SHA-256 and no build number of its own to compare them with. So whoever could replace a
+  release's files could serve an earlier signed build of that version (builds 67 to 71 are all 1.2.0, and 71 is
+  the published one), and the package would install it; the install script and the cask each carry the published
+  zip's SHA-256. And two installs at once take no lock: while one has the installed app moved aside, the other
+  finds none in `/Applications` and places its own, an older build included, with no `--force` and no comparison
+  of builds. Reported by deepsec, and read again on 30 November 2026.
 - **Installation.** No dialog per connection, but macOS asks once to allow the extension in System Settings, unless
   the Mac is managed with an MDM profile.
