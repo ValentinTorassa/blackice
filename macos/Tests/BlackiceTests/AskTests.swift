@@ -830,6 +830,31 @@ struct ScriptScopeTests {
         #expect(!covered(ask.approvals, Self.other) && covered(ask.denials, Self.other))
     }
 
+    /// `blackice approve` with no --script, then `blackice deny --script`: the approval of every
+    /// script covered the denied one, and approvals are looked at first, so it goes with the denial.
+    @Test func aPersonsDenialOfOneScriptTakesBackAnApprovalOfAll() {
+        var ask = AskState<String>()
+        _ = ask.answer(request(.approve, build, host: "sts.amazonaws.com", seconds: 3600), now: 0)
+        #expect(covered(ask.approvals, Self.aws) && covered(ask.approvals, Self.other))
+        let deny = ask.answer(AnswerRequest(kind: .deny, app: build, host: "sts.amazonaws.com", seconds: nil, token: nil,
+                                            script: "/opt/homebrew/bin/aws"), now: 1)
+        #expect(deny.reply.reason == "denied" && deny.reply.message.contains("removing its approval"))
+        // The denied script no longer passes, and is dropped without asking for ten minutes.
+        #expect(!covered(ask.approvals, Self.aws, now: 2) && covered(ask.denials, Self.aws, now: 2))
+        // The other scripts are neither approved nor denied: they are asked about again.
+        #expect(!covered(ask.approvals, Self.other, now: 2) && !covered(ask.denials, Self.other, now: 2))
+        #expect(ask.approvals.count == 0 && ask.denials.count == 1)
+        // Another host's approval of every script stays, and so does one script's own elsewhere.
+        _ = ask.answer(request(.approve, build, host: "pypi.org", seconds: 3600), now: 3)
+        _ = ask.answer(AnswerRequest(kind: .deny, app: build, host: "sts.amazonaws.com", seconds: nil, token: nil,
+                                     script: "/tmp/upload.py"), now: 4)
+        #expect(ask.approvals.covers(build, host: "pypi.org", scope: Self.aws, now: 5))
+        // With no approval of every script, a script's denial still says nothing of an approval.
+        let plain = ask.answer(AnswerRequest(kind: .deny, app: build, host: "example.net", seconds: nil, token: nil,
+                                             script: "/tmp/upload.py"), now: 5)
+        #expect(!plain.reply.message.contains("removing its approval"))
+    }
+
     @Test func onlyAnInterpreterHasAScriptScope() {
         var read = 0
         let script = { () -> String? in read += 1; return "/tmp/x.py" }

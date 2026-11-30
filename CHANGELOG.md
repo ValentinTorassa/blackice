@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-Fixed, all five from a deepsec review of 1.2.0 on 29 November 2026:
+Fixed, from deepsec reviews of 1.2.0 on 29 and 30 November 2026:
 - `blackice run`: a log that could not be written (a full disk, an I/O error) went unnoticed. Its records were
   counted in the summary and the filter was told it could forget them, so the command ended as if the log were whole.
   Now a record counts only once its whole line is in the file; at the first failed write the part of a line that got
@@ -38,10 +38,25 @@ Fixed, all five from a deepsec review of 1.2.0 on 29 November 2026:
   `/Applications/Blackice.app` after the move is the one it moved, takes the app back out when it went into another,
   and fails with the other install's app left as it is; the previous copy is removed only after that check, and when
   it cannot go back, the script says where it is.
+- `blackice deny --script PATH` did nothing for a script that an approval of every script covered (`blackice
+  approve` with no `--script`): the denial was kept and the command said "Denied", but approvals are looked at first,
+  so the script went on passing for as long as that approval lasted. Denying one script now also removes an approval
+  of every script, and says so; the app's other scripts are asked about again.
+- `blackice status` and the menu counted a run's connection twice when it was approved in ask mode before its TLS
+  hello: it is logged as let through, held for the hello, and logged again with what the hello decided. A run now
+  counts a connection once, as the summary at the end does.
 
-Known, from the same review, and unchanged: a ClientHello with a real Encrypted Client Hello is decided on its outer
-name, and server names are read only on TCP port 443, so on any other port a host rule or an approval covers every
-site behind the address its host resolves to ([`docs/plan.md`](docs/plan.md)).
+Known, from the same reviews, and unchanged:
+- A ClientHello with a real Encrypted Client Hello is decided on its outer name, and server names are read only on TCP
+  port 443, so on any other port a host rule or an approval covers every site behind the address its host resolves to
+  ([`docs/plan.md`](docs/plan.md)).
+- The names blackice takes from DNS answers are the resolver's word, CNAME chains included. A resolver the Mac asks,
+  or someone who can answer in its place on the network, can put an allowed name in a chain that ends at an address
+  of its own, and that name then passes the host and address check for that address. Such a resolver can also give
+  the allowed name that address outright, which no check here catches; what is new is that a resolver the Mac asks
+  only for some names (a VPN's, for its own domain) is believed for a name outside them.
+- `blackice run` keeps one entry for each connection of a run until the command ends, to count it once, about 200
+  bytes each: a command that opens a million connections takes the CLI some 200 MB.
 
 ## 1.2.0 (29 November 2026)
 

@@ -504,7 +504,8 @@ public struct AskState<Flow> {
     /// approve adds the approval, replaces a remembered denial, and releases the paused flows for
     /// that app and host on every port; a flow whose address did not match its host is dropped
     /// instead. deny drops them, removes an approval for that app and host, if there is one, and
-    /// remembers the denial for `rememberedDenialSeconds`.
+    /// remembers the denial for `rememberedDenialSeconds`. A denial of one script removes that
+    /// script's approval and an approval of every script, since both let the script through.
     ///
     /// An answer with a token covers the script its event named (ScriptScope), which only the
     /// extension knows; a person's covers the script the request names, or, with none, every one.
@@ -555,7 +556,12 @@ public struct AskState<Flow> {
             message = "Approved \(identity.name) → \(request.host)\(Self.describe(key.scope)) for \(Describe.left(Int((expires - now).rounded())))"
                 + (replaced ? ", replacing its denial" : "")
         case .deny:
-            let revoked = approvals.removeCovered(by: key)
+            var revoked = approvals.removeCovered(by: key)
+            // One script's denial also takes back an approval of every script, which covered that
+            // script: FilterPolicy looks at approvals first, so up to 1.2.0 the denied script went
+            // on passing for as long as that approval lasted, and the answer still said "Denied".
+            // The app's other scripts are asked about again.
+            if key.scope != .any, approvals.remove(ApprovalKey(identity: key.identity, host: key.host)) { revoked = true }
             // A denial of every script takes the place of each script's, which ends no later.
             if key.scope == .any { denials.removeCovered(by: key) }
             let remembered = denials.add(key, seconds: Self.rememberedDenialSeconds, now: now)

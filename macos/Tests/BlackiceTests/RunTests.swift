@@ -166,6 +166,21 @@ struct RunScopesTests {
         // Read records stay counted.
         _ = runs.handle(.read(scope: scope, after: 5), peer: peer, table: processes.table)
         #expect(runs.summaries().first?.connections == 2)
+        // A flow approved before its TLS hello is logged as let through, held, and logged again
+        // with what the hello decided: one connection, as the summary at the end counts it.
+        let approved = UUID().uuidString
+        runs.record(tag) { record($0, flow: approved, verdict: "ask") }
+        runs.record(tag) { record($0, flow: approved, verdict: "allow") }
+        runs.record(tag) { record($0, flow: approved, verdict: "hold") }
+        runs.record(tag) { record($0, flow: approved, verdict: "drop") }
+        #expect(runs.summaries().first?.connections == 3)
+        // Its four lines, the ones not read yet, are one connection for the summary at the end too.
+        var tally = RunTally()
+        let unread = runs.handle(.read(scope: scope, after: 5), peer: peer, table: processes.table).records
+        for line in unread { tally.add(line) }
+        #expect(unread.count == 4)
+        #expect(tally.lines(program: "claude", status: 0, signal: 0, logPath: "x", lost: 0, failure: nil).first
+            == "blackice: claude exited with status 0: 1 connection to 1 host, 1 dropped")
         runs.end(owner: peer.owner)
         #expect(runs.summaries().isEmpty)
     }

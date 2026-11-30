@@ -459,6 +459,28 @@ public final class RunScopes: @unchecked Sendable {
         var lost = 0
         /// RunSummary.connections.
         var connections = 0
+        /// The flows counted in `connections`, the last `Scope.remembered` of them and at most
+        /// twice as many: a flow can be logged as let through or dropped twice. One approved
+        /// before its TLS hello is logged as let through (`approved`), held, and logged again with
+        /// what the hello decided, seconds later. Up to 1.2.0 it counted twice here, so `status`
+        /// and the menu showed more connections than the summary at the end, which counts a flow
+        /// once (RunTally).
+        private var counted: Set<String> = []
+        private var countedOrder: [String] = []
+        static let remembered = 4096
+
+        /// True the first time `flow` is counted.
+        mutating func firstCount(_ flow: String) -> Bool {
+            guard counted.insert(flow).inserted else { return false }
+            countedOrder.append(flow)
+            // Forgotten in steps, not one flow at a time: removeFirst moves the whole array.
+            if countedOrder.count > Self.remembered * 2 {
+                let over = countedOrder.count - Self.remembered
+                for old in countedOrder.prefix(over) { counted.remove(old) }
+                countedOrder.removeFirst(over)
+            }
+            return true
+        }
     }
 
     private let lock = NSLock()
@@ -640,8 +662,11 @@ public final class RunScopes: @unchecked Sendable {
         let record = make(seq)
         scopes[tag.scope]?.records.append(record)
         // A flow's last line is the one that lets it through or drops it; a held flow's earlier
-        // lines (hold, resolve, ask) do not count it again.
-        if record.verdict == "allow" || record.verdict == "drop", !record.loopback { scopes[tag.scope]?.connections += 1 }
+        // lines (hold, resolve, ask) do not count it, and a second such line does not count it again.
+        if record.verdict == "allow" || record.verdict == "drop", !record.loopback,
+           scopes[tag.scope]?.firstCount(record.flow) == true {
+            scopes[tag.scope]?.connections += 1
+        }
         // Cut in steps, not one record at a time: removeFirst moves the whole array.
         if let count = scopes[tag.scope]?.records.count, count > Self.capacity + 1_000 {
             let over = count - Self.capacity

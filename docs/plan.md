@@ -452,7 +452,10 @@ and each run on a Mac is recorded in [`evidence/`](../evidence/).
   REPL), each script waits on its own event, and an answer for one script releases no other script's
   connections. A person's answer covers every script unless it names one (`approve --script`, `deny --script`,
   and the menu's answers, which take the event's script when it is a full path); a person's answer for every
-  script takes back each script's. The name still proves nothing, since a process picks its own arguments:
+  script takes back each script's, and a denial of one script takes back an approval of every script, which covered
+  it: approvals are looked at first, so up to 1.2.0 `deny --script` after `approve` with no script left that script
+  passing while the command said "Denied" (deepsec, 30 November 2026). The other scripts are then asked about again.
+  The name still proves nothing, since a process picks its own arguments:
   binding only narrows what an answer covers, and a script that copies the AWS CLI's path gets its approval.
   On the Mac on 7 November, before the change, `aws` reached STS after an agent's approval and another script of
   the same python to S3 was denied, so the notes worked on the first question.
@@ -584,7 +587,12 @@ and each run on a Mac is recorded in [`evidence/`](../evidence/).
   the AWS VPN Client, connected by name at 15:31, had 68 such flows dropped from 15:42:38 to 15:54, one every 10 s,
   until its next connection by name. A rule for any host, or for the server's addresses, covers that.
   And a match
-  proves only that the name resolves to that address now, not who controls the name. The server name is read only
+  proves only that the name resolves to that address now, not who controls the name. The names read from DNS
+  answers are the resolver's word, CNAME chains included: a resolver the Mac asks, or someone who answers in its place
+  on the network, can put an allowed name in a chain that ends at its own address, and that name then passes the check
+  for that address. It could give the name that address outright too; what the alias table adds is that a resolver
+  asked only for some names (a VPN's, for its own domain) is believed for a name outside them (deepsec, 30 November
+  2026; not changed, since the chain's middle is what keeps a CDN's names passing between answers). The server name is read only
   from TCP on port 443, and from the clear part of an Encrypted Client Hello: a rule or an approval for an ECH front
   end, such as `cloudflare-ech.com`, covers every site behind it. On another port, over UDP (QUIC) or in the HTTP
   `Host` header, an app with a rule for one
