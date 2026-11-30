@@ -72,6 +72,8 @@ App names and host names are untrusted input to the deciding agent. Its instruct
 and the daemon accepts only a verdict with a bounded duration. That limits what a bad answer can authorize; it
 does not make the agent's judgment reliable. If nobody answers, the connection is dropped at its deadline.
 
+To report a vulnerability, see [`SECURITY.md`](SECURITY.md).
+
 ## Evidence and limitations
 
 [`evidence/`](evidence/) records live runs, their configuration and failures, made by the people building
