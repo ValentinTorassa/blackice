@@ -295,13 +295,36 @@ struct PendingTableTests {
               case .raised(let spent) = table.add("c", key: third, addressMatches: true, now: 0, timeout: 20, makeEvent: maker.make(third))
         else { Issue.record("not raised"); return }
         // The one that ends first first, with its token, as it was sent the first time.
-        #expect(table.unanswered(now: 6).map(\.id) == [early.id, late.id, spent.id])
-        #expect(table.unanswered(now: 6).first?.token == early.token)
+        #expect(table.unanswered(now: 6).map(\.event.id) == [early.id, late.id, spent.id])
+        #expect(table.unanswered(now: 6).first?.event.token == early.token)
         // An event whose token an answer presented is not sent again, nor one past its deadline.
         _ = table.spendToken(spent.token, now: 6)
-        #expect(table.unanswered(now: 6).map(\.id) == [early.id, late.id])
-        #expect(table.unanswered(now: 10).map(\.id) == [late.id])
+        #expect(table.unanswered(now: 6).map(\.event.id) == [early.id, late.id])
+        #expect(table.unanswered(now: 10).map(\.event.id) == [late.id])
         #expect(table.unanswered(now: 15).isEmpty)
+    }
+
+    /// An event goes again with the generation it was raised under, whichever is installed when
+    /// the daemon registers: one raised under a configuration installed while the events were
+    /// collected is not sent as the old one's, to the old one's hooks.
+    @Test func anEventSentAgainKeepsTheGenerationItWasRaisedUnder() throws {
+        var table = PendingTable<String>()
+        let maker = EventMaker()
+        let (before, after) = (pendingKey(), pendingKey(tool, "example.org", 443))
+        guard case .raised(let old) = table.add("a", key: before, addressMatches: true, now: 0, timeout: 10, generation: 7,
+                                                makeEvent: maker.make(before)),
+              case .raised(let new) = table.add("b", key: after, addressMatches: true, now: 1, timeout: 10, generation: 8,
+                                                makeEvent: maker.make(after))
+        else { Issue.record("not raised"); return }
+        // A flow that joins an event does not change whose it is.
+        #expect(table.add("c", key: before, addressMatches: true, now: 2, timeout: 10, generation: 9,
+                          makeEvent: maker.make(before)) == .joined(eventID: old.id))
+        let again = table.unanswered(now: 3)
+        #expect(again.map(\.event.id) == [old.id, new.id] && again.map(\.generation) == [7, 8])
+        #expect(table.entry(old.id)?.generation == 7)
+        // What the extension sends of them with 8 installed: only the event raised under it.
+        let installed = try ProviderConfiguration(generation: 8, mode: .ask, configText: "mode = \"ask\"\n")
+        #expect(again.filter { FilterPolicy.isCurrent($0.generation, installed: installed) }.map(\.event.id) == [new.id])
     }
 
     @Test func limitsDropInsteadOfGrowing() {
@@ -395,7 +418,7 @@ struct PendingTableTests {
                                                   makeEvent: maker.make(key)) else { Issue.record("not raised"); return }
         #expect(table.spendToken(try EventToken.generate(), now: 1) == .unknown)
         #expect(table.spendToken(String(event.token.dropLast()), now: 1) == .unknown)
-        #expect(table.spendToken(event.token, now: 1) == .valid(eventID: event.id, key: key))
+        #expect(table.spendToken(event.token, now: 1) == .valid(eventID: event.id, key: key, generation: 0))
         #expect(table.spendToken(event.token, now: 2) == .spent)
 
         let late = pendingKey(tool, "late.example.com")
@@ -475,6 +498,34 @@ struct AskStateTests {
         let second = try #require(events["a1"]?.token)
         #expect(ask.answer(request(.deny, other, token: second), now: 1).reply.reason == "token_mismatch")
         #expect(ask.pending.eventCount == 3)
+    }
+
+    /// A hook of a configuration that another replaced adds nothing under the new one: its token
+    /// is for an event raised under the old generation, and is spent by the try.
+    @Test func aTokenAnswersOnlyUnderTheConfigurationItsEventWasRaisedUnder() throws {
+        var ask = AskState<String>()
+        let maker = EventMaker()
+        let (key, next) = (pendingKey(), pendingKey(tool, "example.org", 443))
+        guard case .raised(let old) = ask.pending.add("old", key: key, addressMatches: true, now: 0, timeout: 10, generation: 7,
+                                                      makeEvent: maker.make(key)),
+              case .raised(let new) = ask.pending.add("new", key: next, addressMatches: true, now: 0, timeout: 10, generation: 8,
+                                                      makeEvent: maker.make(next))
+        else { Issue.record("not raised"); return }
+        for kind in [AnswerRequest.Kind.approve, .deny] {
+            var state = ask
+            let late = state.answer(request(kind, seconds: kind == .approve ? 600 : nil, token: old.token), now: 1, installed: 8)
+            #expect(late.reply.status == .refused && late.reply.reason == "configuration_changed", "\(kind)")
+            #expect(late.released.isEmpty && late.verdicts.isEmpty && state.approvals.count == 0 && state.denials.count == 0)
+            // Its flow still waits for the change's cleanup, and the token is spent.
+            #expect(state.pending.entry(old.id)?.flows.count == 1)
+            #expect(state.answer(request(kind, token: old.token), now: 1, installed: 7).reply.reason == "token_spent")
+        }
+        // The event raised under the installed configuration is answered as always.
+        let current = ask.answer(request(.approve, host: "example.org", seconds: 600, token: new.token), now: 1, installed: 8)
+        #expect(current.reply.reason == "approved" && current.released.map(\.flow) == ["new"])
+        // A person's answer is not an event's: it counts whatever the event's generation.
+        let person = ask.answer(request(.approve, seconds: 600), now: 1, installed: 8)
+        #expect(person.reply.reason == "approved" && person.released.map(\.flow) == ["old"])
     }
 
     @Test func expiredTokensAreRefused() throws {
@@ -777,6 +828,31 @@ struct ScriptScopeTests {
         // FilterPolicy checks approvals first: that script goes through, the others stay denied.
         #expect(covered(ask.approvals, Self.aws) && covered(ask.denials, Self.aws))
         #expect(!covered(ask.approvals, Self.other) && covered(ask.denials, Self.other))
+    }
+
+    /// `blackice approve` with no --script, then `blackice deny --script`: the approval of every
+    /// script covered the denied one, and approvals are looked at first, so it goes with the denial.
+    @Test func aPersonsDenialOfOneScriptTakesBackAnApprovalOfAll() {
+        var ask = AskState<String>()
+        _ = ask.answer(request(.approve, build, host: "sts.amazonaws.com", seconds: 3600), now: 0)
+        #expect(covered(ask.approvals, Self.aws) && covered(ask.approvals, Self.other))
+        let deny = ask.answer(AnswerRequest(kind: .deny, app: build, host: "sts.amazonaws.com", seconds: nil, token: nil,
+                                            script: "/opt/homebrew/bin/aws"), now: 1)
+        #expect(deny.reply.reason == "denied" && deny.reply.message.contains("removing its approval"))
+        // The denied script no longer passes, and is dropped without asking for ten minutes.
+        #expect(!covered(ask.approvals, Self.aws, now: 2) && covered(ask.denials, Self.aws, now: 2))
+        // The other scripts are neither approved nor denied: they are asked about again.
+        #expect(!covered(ask.approvals, Self.other, now: 2) && !covered(ask.denials, Self.other, now: 2))
+        #expect(ask.approvals.count == 0 && ask.denials.count == 1)
+        // Another host's approval of every script stays, and so does one script's own elsewhere.
+        _ = ask.answer(request(.approve, build, host: "pypi.org", seconds: 3600), now: 3)
+        _ = ask.answer(AnswerRequest(kind: .deny, app: build, host: "sts.amazonaws.com", seconds: nil, token: nil,
+                                     script: "/tmp/upload.py"), now: 4)
+        #expect(ask.approvals.covers(build, host: "pypi.org", scope: Self.aws, now: 5))
+        // With no approval of every script, a script's denial still says nothing of an approval.
+        let plain = ask.answer(AnswerRequest(kind: .deny, app: build, host: "example.net", seconds: nil, token: nil,
+                                             script: "/tmp/upload.py"), now: 5)
+        #expect(!plain.reply.message.contains("removing its approval"))
     }
 
     @Test func onlyAnInterpreterHasAScriptScope() {

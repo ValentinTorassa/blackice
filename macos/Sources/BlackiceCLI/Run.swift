@@ -123,13 +123,14 @@ public enum RunCommand {
         repeat {
             usleep(250_000)
             collector.drain(scope, channel)
-        } while Date() < quietUntil && collector.failure == nil
+        } while Date() < quietUntil && collector.failure == nil && collector.logFailure == nil
         channel.end(scope)
         log.close()
         let signal = status & 0x7f
         let code = signal == 0 ? (status >> 8) & 0xff : 128 + signal
         collector.tally.lines(program: name, status: code, signal: signal, logPath: Describe.path(log.path, home: home.path),
-                              lost: collector.lost, failure: collector.failure).forEach(output.stderr)
+                              lost: collector.lost, failure: collector.failure, logFailure: collector.logFailure)
+            .forEach(output.stderr)
         return code
     }
 }
@@ -147,12 +148,15 @@ struct RunCollector {
     private(set) var tally = RunTally()
     /// Why the records stopped coming (the filter stopped or restarted); nothing is read after it.
     private(set) var failure: String?
+    /// Why the log could not be written (a full disk, an I/O error). Nothing is read after it: a
+    /// read tells the filter which records it may forget, and these were not logged.
+    private(set) var logFailure: String?
 
     init(log: RunLogFile) { self.log = log }
 
     /// Reads until a reply comes short of full, at most 64 replies at a time.
     mutating func drain(_ scope: UInt64, _ channel: RunChannel) {
-        guard failure == nil else { return }
+        guard failure == nil, logFailure == nil else { return }
         for _ in 0..<64 {
             let reply: RunReply
             do {
@@ -167,7 +171,11 @@ struct RunCollector {
             }
             lost = max(lost, reply.lost)
             for record in reply.records where record.seq > after {
-                log.write(record)
+                // Counted and passed only once its whole line is in the log.
+                guard log.write(record) else {
+                    logFailure = log.failure ?? "the write failed"
+                    return
+                }
                 tally.add(record)
                 after = record.seq
             }
@@ -183,8 +191,13 @@ final class RunLogFile {
     private var descriptor: Int32
     private let encoder: JSONEncoder
     private let stamp: ISO8601DateFormatter
+    /// Why a line could not be written; nothing is written after it.
+    private(set) var failure: String?
+    /// The bytes of the whole lines written so far.
+    private var whole: off_t = 0
 
-    private init(path: String, descriptor: Int32) {
+    /// Tests pass a descriptor of their own.
+    init(path: String, descriptor: Int32) {
         self.path = path
         self.descriptor = descriptor
         encoder = JSONEncoder()
@@ -223,20 +236,34 @@ final class RunLogFile {
         throw FileSafetyError(folder.path, "has 100 logs of this second already")
     }
 
-    func write(_ record: RunRecord) {
-        guard descriptor >= 0,
-              var data = try? encoder.encode(RunLogLine(ts: stamp.string(from: Date(timeIntervalSince1970: record.time)),
-                                                        record: record)) else { return }
+    /// Writes the record's line. False when it could not (a full disk, an I/O error): `failure`
+    /// then says why, the part of the line that got through is cut off, so the file stays whole
+    /// lines, and nothing more is written.
+    func write(_ record: RunRecord) -> Bool {
+        guard descriptor >= 0, failure == nil else { return false }
+        guard var data = try? encoder.encode(RunLogLine(ts: stamp.string(from: Date(timeIntervalSince1970: record.time)),
+                                                        record: record)) else {
+            failure = "a record could not be encoded"
+            return false
+        }
         data.append(0x0A)
-        data.withUnsafeBytes { raw in
+        let error: Int32? = data.withUnsafeBytes { raw in
             var offset = 0
             while offset < raw.count {
                 let written = Darwin.write(descriptor, raw.baseAddress! + offset, raw.count - offset)
                 if written < 0, errno == EINTR { continue }
-                guard written > 0 else { return }
+                guard written > 0 else { return written < 0 ? errno : EIO }
                 offset += written
             }
+            return nil
         }
+        if let error {
+            failure = String(cString: strerror(error))
+            _ = ftruncate(descriptor, whole)
+            return false
+        }
+        whole += off_t(data.count)
+        return true
     }
 
     func close() {
@@ -309,7 +336,7 @@ public struct RunTally: Equatable {
     /// none: "true exited with status 0: no connections", or "no connections to other hosts" when
     /// it only talked to this Mac.
     public func lines(program: String, status: Int32, signal: Int32, logPath: String, lost: Int, failure: String?,
-                      limit: Int = 12) -> [String] {
+                      logFailure: String? = nil, limit: Int = 12) -> [String] {
         let ended = signal == 0 ? "\(program) exited with status \(status)" : "\(program) was ended by signal \(signal)"
         let outside = flows.values.filter { !$0.loopback }
         let local = flows.count - outside.count
@@ -345,6 +372,9 @@ public struct RunTally: Equatable {
             lines.append("  \(lost) of the oldest records were lost before they were read; the run keeps \(RunScopes.capacity)")
         }
         if let failure { lines.append("  The filter's records stopped coming (\(Describe.terminalSafe(failure))); the log ends there.") }
+        if let logFailure {
+            lines.append("  The log could not be written (\(Describe.terminalSafe(logFailure))); it ends there, and the lines above count only what is in it.")
+        }
         lines.append("  Log: \(logPath)")
         return lines
     }

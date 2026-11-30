@@ -190,6 +190,18 @@ public enum CodeIdentity {
         return result
     }
 
+    /// Whether this audit token still names a running process, whatever its code: the kernel
+    /// checks the PID version in it, so it is false once the process is gone, and stays false
+    /// when another process takes its PID.
+    public static func kernelKnows(auditToken: Data) -> Bool {
+        guard auditToken.count == MemoryLayout<audit_token_t>.size else { return false }
+        var token = audit_token_t()
+        _ = withUnsafeMutableBytes(of: &token) { auditToken.copyBytes(to: $0) }
+        var status: UInt32 = 0
+        // CS_OPS_STATUS is 0; any process may ask it of any other (xnu, bsd/kern/kern_proc.c).
+        return csops_audittoken(pid_t(bitPattern: token.val.5), 0, &status, MemoryLayout<UInt32>.size, &token) == 0
+    }
+
     /// Whether the kernel reports the process behind this audit token as running valid code
     /// (CS_VALID), with no file on disk needed. False once the process is gone, and for a token of
     /// another image: the kernel checks the PID version in it.

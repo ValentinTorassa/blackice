@@ -194,6 +194,29 @@ is_checked_build() {
     && [ "$(plist "$1/$EXTENSION" CFBundleVersion)" = "$build" ]
 }
 
+# Prints the file serial number of $1, which a rename keeps, or nothing.
+serial() { ls -di "$1" 2>/dev/null | sed -n '1s/^ *\([0-9][0-9]*\) .*/\1/p'; }
+
+# Renames folder $1 to $2, where nothing may be. The check and the rename are two steps, and mv,
+# given a folder that another install put at $2 in between, moves $1 into it and still succeeds.
+# So the folder at $2 afterwards must be the one that was at $1, told by its serial number. If $1
+# went into the folder at $2, it is renamed back out. Returns 0 when $1 is at $2, 2 when something
+# else is there, which is left as it is, and 1 when nothing moved. On 1 and 2, $left is where the
+# folder that was at $1 is.
+move_to() {
+  left=$1
+  if [ -e "$2" ] || [ -L "$2" ]; then return 2; fi
+  moving=$(serial "$1")
+  [ -n "$moving" ] || return 1
+  mv "$1" "$2" || return 1
+  if [ "$(serial "$2")" = "$moving" ]; then return 0; fi
+  nested=$2/${1##*/}
+  if [ "$(serial "$nested")" = "$moving" ]; then
+    mv "$nested" "$1" || left=$nested
+  fi
+  return 2
+}
+
 # Puts the checked app at $APP, replacing an installed copy if $replace is 1. The app is copied
 # into a new folder beside $APP, $stage, and the copy is checked there: its signature, and its
 # version and build, since another app signed by the team, such as an older release, verifies too.
@@ -204,6 +227,8 @@ is_checked_build() {
 # The installed copy's version and build are read before the download, and read again once it is
 # renamed into $stage, where nothing else moves it: an app that another install (`brew upgrade`,
 # this script run twice) put at $APP meanwhile, maybe a newer build, is renamed back, not replaced.
+# One that appears at $APP as the new app is renamed there stays too, and the install fails: the
+# previous copy is removed only once the folder at $APP is the checked one (move_to).
 install_app() {
   stage=$(mktemp -d "$APPLICATIONS/.blackice-install.XXXXXX") \
     || fail "could not write to $APPLICATIONS (it needs an admin account)"
@@ -230,11 +255,16 @@ install_app() {
         "To replace it, run this script again."
     fi
   fi
-  # mv onto a folder would move the app into it.
-  if [ -e "$APP" ] || [ -L "$APP" ]; then
-    fail "something else is at $APP now; left it as it is"
-  fi
-  mv "$stage/Blackice.app" "$APP" || fail "could not move the new Blackice.app to $APP"
+  moved=0
+  move_to "$stage/Blackice.app" "$APP" || moved=$?
+  case $moved in
+    0) ;;
+    2)
+      [ "$left" = "$stage/Blackice.app" ] || say "The new Blackice.app went into it, at $left: remove that folder."
+      fail "something else is at $APP now; left it as it is"
+      ;;
+    *) fail "could not move the new Blackice.app to $APP" ;;
+  esac
   previous=''
   rm -rf "$stage" || say "Could not remove $stage, which holds the previous Blackice.app; move it to the Trash."
   stage=''
@@ -242,13 +272,16 @@ install_app() {
 }
 
 # Runs on exit. If the installed app was renamed aside and the new one is not in its place, it
-# renames the installed app back; if it cannot, it says where that app is and leaves it there.
+# renames the installed app back; if it cannot, or another install has put an app there, it says
+# where that app is and leaves it there.
 cleanup() {
   if [ -n "$previous" ] && { [ -e "$previous" ] || [ -L "$previous" ]; }; then
-    if [ ! -e "$APP" ] && [ ! -L "$APP" ] && mv "$previous" "$APP"; then
+    if move_to "$previous" "$APP"; then
       printf 'blackice install: put the previous Blackice.app back at %s\n' "$APP" >&2
     else
-      printf 'blackice install: the previous Blackice.app is at %s\n' "$previous" >&2
+      printf 'blackice install: the previous Blackice.app is at %s\n' "$left" >&2
+      # $stage stays, with only the previous app in it.
+      [ -z "$stage" ] || rm -rf "$stage/Blackice.app" || true
       stage=''
     fi
   fi
