@@ -43,5 +43,8 @@ notarization, and the [install script](site/lib/install.sh) makes those checks b
 - A [deepsec](https://github.com/vercel-labs/deepsec) run on 6 November 2026 gave 20 findings. Fixes shipped in 1.0.2
   ([#73](https://github.com/ValentinTorassa/blackice/pull/73)) and 1.0.3
   ([#74](https://github.com/ValentinTorassa/blackice/pull/74)).
+- deepsec runs on 29 and 30 November 2026, on what 1.2.0 changed and then on the files the fixes touched, gave 11
+  findings. Seven are fixed in 1.2.1 ([#95](https://github.com/ValentinTorassa/blackice/pull/95)). The other four
+  are not changed, and the [changelog](CHANGELOG.md)'s 1.2.1 section says which.
 - [`evidence/`](evidence/) records live runs made by the people building blackice. Nobody outside the project has
   audited it.
