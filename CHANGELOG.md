@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-Fixed, both from a deepsec review of 1.2.0 on 29 November 2026:
+Fixed, all five from a deepsec review of 1.2.0 on 29 November 2026:
 - `blackice run`: a log that could not be written (a full disk, an I/O error) went unnoticed. Its records were
   counted in the summary and the filter was told it could forget them, so the command ended as if the log were whole.
   Now a record counts only once its whole line is in the file; at the first failed write the part of a line that got
@@ -15,6 +15,33 @@ Fixed, both from a deepsec review of 1.2.0 on 29 November 2026:
   it does not. It also takes a process for a parent only when it started before the child, in the walk and in the
   scan, so a process that took an exited parent's PID is not one. A clock set back between a parent's start and its
   child's leaves that child out of the run: a line missing, never another program's.
+- Ask mode: when the daemon registers, the filter sends it again the events that still wait. It sent them all with
+  the generation of the configuration it read before it collected them. A configuration installed in between, by
+  `blackice start` or `blackice mode`, had its first event sent as the old one's, and a daemon that still held the old
+  configuration ran the old hooks on it: after a switch from an agent to `you`, the agent could still answer one
+  connection. Each waiting event now keeps the generation it was raised under and is sent again with it, and only while
+  that configuration is the installed one. A hook's answer also counts only for an event raised under the installed
+  configuration (`configuration_changed` otherwise). Winning it took a registration and a change of configuration
+  within the same instant.
+- After a start, for 120 s, a UDP connection of an app to an address and port the last run let through for it is
+  decided on the host name the last run checked, with no lookup, so that a VPN's open tunnel is not paused for a
+  lookup that has to go through it. That held for any such connection, a new socket too. It now holds only when the
+  process that owns the socket was already running when the filter started: no other process can have a socket that
+  was open then, and a program started since is looked up as at any other time. A process that ran before the start
+  is still spared the lookup for a socket it opens in those 120 s, since macOS does not tell the filter which sockets
+  were open; a host rule or an approval must still cover the name. `control flows_resumed` now also counts the
+  connections left to a lookup (`new_process`).
+- `install.sh`: the script checked that nothing was at `/Applications/Blackice.app` and then moved the new app
+  there with `mv`. An app another install put there between the two (`brew upgrade`, the script run twice) made `mv`
+  move the new app into it, as `Blackice.app/Blackice.app`, and the script removed the previous copy and said the
+  install had worked. Putting the previous app back had the same gap. The script now checks that the folder at
+  `/Applications/Blackice.app` after the move is the one it moved, takes the app back out when it went into another,
+  and fails with the other install's app left as it is; the previous copy is removed only after that check, and when
+  it cannot go back, the script says where it is.
+
+Known, from the same review, and unchanged: a ClientHello with a real Encrypted Client Hello is decided on its outer
+name, and server names are read only on TCP port 443, so on any other port a host rule or an approval covers every
+site behind the address its host resolves to ([`docs/plan.md`](docs/plan.md)).
 
 ## 1.2.0 (29 November 2026)
 

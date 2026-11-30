@@ -100,6 +100,10 @@ final class FilterDataProvider: NEFilterDataProvider, FilterServiceHandler {
     private var resumable: VerifiedFlows?
     private var resumeUntil: TimeInterval = 0
     private var resumedFlows = 0
+    /// The time of day this run read them, and the flows they did not name because their process
+    /// started after it (VerifiedFlows.heldBefore).
+    private var resumeSince: Double = 0
+    private var newProcessFlows = 0
     private let addresses = HostAddressCache(resolver: SystemHostResolver())
     private let resolverQueue = DispatchQueue(label: "com.valentorassa.blackice.filter.resolver", attributes: .concurrent)
     private var server: FilterServer?
@@ -314,14 +318,23 @@ final class FilterDataProvider: NEFilterDataProvider, FilterServiceHandler {
         var aliases = dnsNames.aliases(for: address)
         var restored: [String: Double] = [:]
         // In a run's first minutes: the hosts the last run checked for this app's UDP flow to this
-        // address and port, as a DNS answer would have given them (VerifiedFlows.facts).
+        // address and port, as a DNS answer would have given them (VerifiedFlows.facts). Only for a
+        // process that ran before this start: no other can hold a socket that was open then. The
+        // process is the one that owns the socket, which the flow's app may only be named for.
         if udp, internet, direction == .outbound, let address, let port, let app = identity.appIdentity {
             askLock.lock()
-            if let resumable, Self.now < resumeUntil {
-                (names, aliases, restored) = resumable.facts(app: app, address: address, port: port, names: names, aliases: aliases)
-                if !restored.isEmpty { resumedFlows += 1 }
-            }
+            let found = Self.now < resumeUntil
+                ? resumable?.facts(app: app, address: address, port: port, names: names, aliases: aliases) : nil
+            let since = resumeSince
             askLock.unlock()
+            if let found, !found.restored.isEmpty {
+                let before = VerifiedFlows.heldBefore(since, auditToken: flow.sourceProcessAuditToken ?? flow.sourceAppAuditToken,
+                                                      table: processes)
+                if before { (names, aliases, restored) = found }
+                askLock.lock()
+                if before { resumedFlows += 1 } else { newProcessFlows += 1 }
+                askLock.unlock()
+            }
         }
         // The run of the process the flow is for, through its parents: nothing is read without one.
         let run = runs.isActive
@@ -579,7 +592,8 @@ final class FilterDataProvider: NEFilterDataProvider, FilterServiceHandler {
             let key = PendingKey(identity: identity, host: host, port: port, scope: facts.scriptScope)
             let added = ask.pending.add(paused, key: key, addressMatches: addressMatches, now: now,
                                         timeout: TimeInterval(snapshot.config.timeoutSeconds),
-                                        holdFor: FilterPolicy.holdLimit(facts, afterServerName: paused.stage == .data)) { seconds in
+                                        holdFor: FilterPolicy.holdLimit(facts, afterServerName: paused.stage == .data),
+                                        generation: paused.generation) { seconds in
                 // The script read when the flow began, the one the event's key and its answer cover,
                 // and the title of the process that opened this flow, the first of the event's.
                 try HookEvent.connection(app: HookEvent.App(identity, path: CodeIdentity.path(auditToken: paused.flow.sourceAppAuditToken),
@@ -754,15 +768,22 @@ final class FilterDataProvider: NEFilterDataProvider, FilterServiceHandler {
     }
 
     /// The events still waiting go to the daemon that has just registered: those raised with none
-    /// registered, and those whose hook ended with the daemon before it. They are all of the
-    /// configuration installed now, since installing one drops the flows of the events before it.
+    /// registered, and those whose hook ended with the daemon before it. Each goes with the
+    /// generation it was raised under, as when it was first sent (`perform`), and only while that
+    /// configuration is the installed one: a change's cleanup is about to end the others. Until
+    /// 1.2.1 they all went with the generation read before they were collected, so a
+    /// configuration installed in between had its first events sent as the old one's, and a
+    /// daemon that still held the old one ran its hooks on them.
     func daemonRegistered() {
-        guard let generation = snapshots.read()?.generation else { return }
         askLock.lock()
         let events = ask.pending.unanswered(now: Self.now)
         askLock.unlock()
         guard !events.isEmpty else { return }
-        let sent = events.filter { server?.send(.event($0, generation: generation)) == true }.count
+        let installed = snapshots.read()
+        let sent = events.filter {
+            FilterPolicy.isCurrent($0.generation, installed: installed)
+                && server?.send(.event($0.event, generation: $0.generation)) == true
+        }.count
         control("events_sent_again", "\(sent) of \(events.count)")
     }
 
@@ -777,7 +798,8 @@ final class FilterDataProvider: NEFilterDataProvider, FilterServiceHandler {
 
     func answer(_ request: AnswerRequest) -> AnswerReply {
         askLock.lock()
-        let outcome = ask.answer(request, now: Self.now)
+        // No configuration is none an event was raised under: 0 matches no event's generation.
+        let outcome = ask.answer(request, now: Self.now, installed: snapshots.read()?.generation ?? 0)
         askLock.unlock()
         // Right away, so a revoked approval does not come back after a crash.
         lifecycle.async { [weak self] in self?.saveApprovals() }
@@ -851,9 +873,11 @@ final class FilterDataProvider: NEFilterDataProvider, FilterServiceHandler {
             // The last run's destinations stop naming flows (VerifiedFlows.window).
             self.askLock.lock()
             let resumed = self.resumable != nil && now >= self.resumeUntil ? self.resumedFlows : nil
+            let newer = self.newProcessFlows
             if resumed != nil { self.resumable = nil }
             self.askLock.unlock()
-            if let resumed { self.control("flows_resumed", "\(resumed)") }
+            // With the flows left to a lookup because their process started after the filter.
+            if let resumed { self.control("flows_resumed", "\(resumed)" + (newer > 0 ? " new_process \(newer)" : "")) }
             // A run's processes, read while they live: one whose parent exits stays in the run.
             self.runs.refresh(table: self.processes)
             self.maintenanceTicks += 1
@@ -982,6 +1006,8 @@ final class FilterDataProvider: NEFilterDataProvider, FilterServiceHandler {
         lastRun = read?.flows ?? VerifiedFlows()
         resumeUntil = Self.now + VerifiedFlows.window
         resumedFlows = 0
+        resumeSince = Date().timeIntervalSince1970
+        newProcessFlows = 0
         askLock.unlock()
         let skipped = read?.skipped ?? 0
         control("flows_restored", "\(read?.flows.count ?? 0)" + (skipped > 0 ? " skipped \(skipped)" : ""))

@@ -54,7 +54,36 @@ private func app(_ identity: IdentityResolution) -> AppIdentity { identity.appId
 /// No lookup has answered: a host whose address no DNS answer gave waits for one.
 private var unresolved: PolicyContext { PolicyContext(approved: { _, _ in false }, address: { _, _ in .unknown }) }
 
+/// An audit token as a flow carries it: the PID is its sixth word.
+private func token(pid: Int32) -> Data {
+    var token = audit_token_t()
+    token.val.5 = UInt32(bitPattern: pid)
+    return withUnsafeBytes(of: &token) { Data($0) }
+}
+
 struct VerifiedFlowsTests {
+    /// A socket open before the filter started is held by a process that ran then. A program
+    /// started since, in the 120 s the last run's destinations name flows, is looked up as ever.
+    @Test func onlyAProcessThatRanBeforeTheStartHoldsASocketOpenBeforeIt() {
+        // The filter started at 1000. 40 ran since 900, 41 started at the same second after it, 42 later.
+        let starts: [Int32: (UInt64, UInt64)] = [40: (900, 0), 41: (1000, 500_000), 42: (1060, 0), 43: (999, 999_999)]
+        let table = ProcessTable(entry: { pid in
+            starts[pid].map { ProcessEntry(key: ProcessKey(pid: pid, seconds: $0.0, microseconds: $0.1), parent: 1) }
+        }, allPIDs: { Array(starts.keys) })
+        let held = { (pid: Int32) in VerifiedFlows.heldBefore(1000.25, auditToken: token(pid: pid), table: table) }
+        #expect(held(40) && held(43))
+        #expect(!held(41) && !held(42))
+        // A process that has exited, a flow with no process and a token that is not one name none.
+        #expect(!held(77))
+        #expect(!VerifiedFlows.heldBefore(1000.25, auditToken: nil, table: table))
+        #expect(!VerifiedFlows.heldBefore(1000.25, auditToken: token(pid: 0), table: table))
+        #expect(!VerifiedFlows.heldBefore(1000.25, auditToken: Data([1, 2, 3]), table: table))
+        // This test's own process started before now, and not before 1970.
+        let own = getpid()
+        #expect(VerifiedFlows.heldBefore(Date().timeIntervalSince1970, auditToken: token(pid: own), table: .live))
+        #expect(!VerifiedFlows.heldBefore(0, auditToken: token(pid: own), table: .live))
+    }
+
     // 10 November 2026: an upgrade paused the AWS VPN Client's flow for a lookup that had to go
     // through that flow's own tunnel; 30 s later it was dropped, and DNS went with the tunnel.
     @Test func aRestartedFilterDoesNotLookUpWhatTheLastRunChecked() throws {

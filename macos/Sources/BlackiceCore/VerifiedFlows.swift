@@ -18,7 +18,11 @@ import Foundation
 // address and port is given that name as a DNS answer would have given it (`facts`). Rules and
 // approvals decide the flow as always. What changes: a flow with a host name is spared the lookup,
 // and a flow with none, which a run that has read no answer drops as `no_host`, is decided on that
-// name. A destination is one app's: it names no other app's flow.
+// name. A destination is one app's: it names no other app's flow. Since 1.2.1 it names only a flow
+// whose process was running when the filter started (`heldBefore`): a socket open before the start
+// is such a process's, and a program started since is looked up as at any other time. Nothing tells
+// the extension which sockets were open, so a process that ran before the start is still spared
+// the lookup for a socket it opens to a kept address and port in those `window` seconds.
 //
 // A destination has two times. `checked` is when a lookup or a DNS answer last gave the host that
 // address: a flow that passes on a restored name is not a check and leaves it alone (`carry`), so
@@ -131,6 +135,17 @@ public struct VerifiedFlows: Equatable, Sendable {
         guard !restored.isEmpty else { return (names, aliases, [:]) }
         let hosts = Set(restored.keys)
         return names.isEmpty ? (hosts, aliases, restored) : (names, aliases.union(hosts), restored)
+    }
+
+    /// Whether a flow of the process `auditToken` names can be of a socket open before the filter
+    /// started, at `startedAt` (the time of day): its process started before that. The process
+    /// found at the token's PID is the flow's own or one that took the PID later, and that one
+    /// started later still. The times are the clock's, so a clock set back since the process
+    /// started reads as "later" too: the flow is then looked up, as before this file. False for a
+    /// flow with no process to read.
+    public static func heldBefore(_ startedAt: Double, auditToken: Data?, table: ProcessTable) -> Bool {
+        guard let auditToken, let pid = ProcessTable.pid(auditToken: auditToken), let entry = table.entry(pid) else { return false }
+        return Double(entry.key.seconds) + Double(entry.key.microseconds) / 1_000_000 < startedAt
     }
 
     /// Adds every destination of `other`, the one used longest ago first, so that with no room

@@ -270,6 +270,9 @@ public struct PendingEntry<Flow> {
     public let key: PendingKey
     /// Monotonic seconds; the flows are dropped then.
     public let deadline: TimeInterval
+    /// The generation of the configuration the event was raised under: the one its hooks belong
+    /// to. An event sent again goes with it, and a token answers only while it is the installed one.
+    public let generation: UInt64
     public fileprivate(set) var flows: [PendingFlow<Flow>]
     /// Set by the first answer that presents the token, accepted or not.
     public fileprivate(set) var tokenSpent = false
@@ -327,8 +330,9 @@ public struct PendingTable<Flow> {
     /// Pauses `flow` under `key`. A new key gets a new event from `makeEvent`, which receives the
     /// deadline as seconds from now; the event ID must not collide with a pending one. With
     /// `holdFor`, the flow itself goes after that many seconds (`expireHolds`) and its event stays.
+    /// `generation` is the configuration's the flow was decided under, kept with a new event.
     public mutating func add(_ flow: Flow, key: PendingKey, addressMatches: Bool, now: TimeInterval,
-                             timeout: TimeInterval, holdFor: TimeInterval? = nil,
+                             timeout: TimeInterval, holdFor: TimeInterval? = nil, generation: UInt64 = 0,
                              makeEvent: (TimeInterval) throws -> HookEvent) -> Added {
         guard flowCount < maximumFlows else { return .full }
         let app = held(by: key.identity)
@@ -347,7 +351,8 @@ public struct PendingTable<Flow> {
         for _ in 0..<3 {
             guard let event = try? makeEvent(timeout) else { return .full }
             guard entries[event.id] == nil else { continue }
-            entries[event.id] = PendingEntry(event: event, key: key, deadline: now + timeout, flows: [pendingFlow])
+            entries[event.id] = PendingEntry(event: event, key: key, deadline: now + timeout, generation: generation,
+                                             flows: [pendingFlow])
             idsByKey[key] = event.id
             flowCount += 1
             return .raised(event)
@@ -406,8 +411,8 @@ public struct PendingTable<Flow> {
     }
 
     public enum TokenCheck: Equatable {
-        /// The token is this pending event's, and is now spent.
-        case valid(eventID: String, key: PendingKey)
+        /// The token is this pending event's, and is now spent. `generation` is the event's.
+        case valid(eventID: String, key: PendingKey, generation: UInt64)
         /// No pending event has it: wrong, answered already, or timed out and removed.
         case unknown
         /// An earlier answer presented it.
@@ -429,7 +434,7 @@ public struct PendingTable<Flow> {
         entry.tokenSpent = true
         entries[id] = entry
         guard entry.deadline > now else { return .expired }
-        return .valid(eventID: id, key: entry.key)
+        return .valid(eventID: id, key: entry.key, generation: entry.generation)
     }
 
     /// The events a daemon that has just registered has not seen, or saw in a process that is
@@ -438,9 +443,13 @@ public struct PendingTable<Flow> {
     /// event raised with no daemon registered (`event_not_sent no_daemon`), in the 10 s launchd
     /// takes to start one again, or whose hook ended with its daemon, waited for its deadline with
     /// nothing to answer it. An event whose token was presented is left out: a second answer would
-    /// be refused as spent.
-    public func unanswered(now: TimeInterval) -> [HookEvent] {
-        entries.values.filter { !$0.tokenSpent && $0.deadline > now }.sorted { $0.deadline < $1.deadline }.map(\.event)
+    /// be refused as spent. Each comes with the generation it was raised under, which is the one
+    /// it is sent with again: until 1.2.1 the extension sent them all with the generation it read
+    /// before it collected them, so an event raised under a configuration installed in between
+    /// went out under the old one's generation, to the old one's hooks.
+    public func unanswered(now: TimeInterval) -> [(event: HookEvent, generation: UInt64)] {
+        entries.values.filter { !$0.tokenSpent && $0.deadline > now }.sorted { $0.deadline < $1.deadline }
+            .map { ($0.event, $0.generation) }
     }
 
     /// What `blackice pending` shows: no tokens.
@@ -499,7 +508,13 @@ public struct AskState<Flow> {
     ///
     /// An answer with a token covers the script its event named (ScriptScope), which only the
     /// extension knows; a person's covers the script the request names, or, with none, every one.
-    public mutating func answer(_ request: AnswerRequest, now: TimeInterval) -> Outcome {
+    ///
+    /// With `installed`, the generation of the configuration installed now, a token answers only
+    /// an event raised under it (`configuration_changed` otherwise, the token spent): a hook of a
+    /// configuration that another replaced adds no approval and no denial under the new one. A
+    /// change ends the events before it, so only an answer that arrives while it is being
+    /// installed finds one. A person's answer is not an event's, and is not checked.
+    public mutating func answer(_ request: AnswerRequest, now: TimeInterval, installed: UInt64? = nil) -> Outcome {
         guard let identity = request.identity, isNormalDestination(request.host) else {
             return refused("invalid_request", "the request does not name one app and one host")
         }
@@ -512,9 +527,12 @@ public struct AskState<Flow> {
                 return refused("token_spent", "this token was already used")
             case .expired:
                 return refused("token_expired", "the connection's deadline has passed")
-            case .valid(_, let eventKey):
+            case .valid(_, let eventKey, let generation):
                 guard eventKey.identity == identity, eventKey.host == request.host else {
                     return refused("token_mismatch", "the token belongs to another app or host; it is now spent")
+                }
+                if let installed, installed != generation {
+                    return refused("configuration_changed", "the configuration changed since this connection was asked about")
                 }
                 key = eventKey.approvalKey
             }
