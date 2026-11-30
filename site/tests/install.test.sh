@@ -103,7 +103,16 @@ printf "%s\n" "$value"'
 # STUB=mv-fail-in: the new app cannot be moved into place. STUB=mv-interrupt-aside: the script
 # gets SIGTERM just after the installed app was moved aside. STUB=mv-upgraded-aside: just before
 # the installed app is moved aside, another install makes it build 99 and marks it "upgraded".
-stub mv 'case ${STUB:-}:$1:$2 in
+# STUB=mv-raced-in: between the script's check and its mv, another install puts an app marked
+# "raced" where the new one goes, so mv moves the new one into it. STUB=mv-raced-back: the new app
+# cannot be moved into place, and the same happens as the installed one is put back.
+stub mv 'raced() { mkdir -p "$1/Contents" && echo raced > "$1/Contents/mark"; }
+case ${STUB:-}:$1:$2 in
+  mv-raced-in:*/.blackice-install.*/Blackice.app:*/Applications/Blackice.app) raced "$2" || exit 1 ;;
+  mv-raced-back:*/.blackice-install.*/Blackice.app:*) echo "mv: rename $1 to $2: Input/output error" >&2; exit 1 ;;
+  mv-raced-back:*/previous.app:*/Applications/Blackice.app) raced "$2" || exit 1 ;;
+esac
+case ${STUB:-}:$1:$2 in
   mv-fail-aside:*:*/previous.app) echo "mv: rename $1 to $2: Operation not permitted" >&2; exit 1 ;;
   mv-fail-in:*/.blackice-install.*/Blackice.app:*) echo "mv: rename $1 to $2: Input/output error" >&2; exit 1 ;;
   mv-interrupt-aside:*:*/previous.app) /bin/mv "$1" "$2" || exit 1; kill -TERM "$PPID"; exit 0 ;;
@@ -413,6 +422,48 @@ expect_app upgraded
 expect_output 'changed while this script ran, from 0.0.9 build 1 to 0.0.9 build 99'
 expect_output 'put the previous Blackice.app back'
 expect_no_leftovers
+done_case
+
+start 'an app another install puts in place as the new one is moved there stays, and nothing is nested in it'
+new_box racedfirst
+STUB=mv-raced-in
+run
+expect_status 1
+expect_app raced
+expect_output "something else is at $box/Applications/Blackice.app now; left it as it is"
+case $output in *'is in'*) problem 'it says the app was installed' ;; esac
+[ ! -e "$box/Applications/Blackice.app/Blackice.app" ] || problem 'the new app is inside the other install'
+[ ! -e "$box/bin/blackice" ] || problem 'it wrote the command'
+expect_no_leftovers
+done_case
+
+start 'the same while replacing keeps the previous app, and says where it is'
+new_box racedreplace
+installed 0.0.9 1
+STUB=mv-raced-in
+run --force
+expect_status 1
+expect_app raced
+expect_output "something else is at $box/Applications/Blackice.app now; left it as it is"
+[ ! -e "$box/Applications/Blackice.app/Blackice.app" ] || problem 'the new app is inside the other install'
+kept=$(echo "$box"/Applications/.blackice-install.*/previous.app)
+expect_output "the previous Blackice.app is at $kept"
+[ "$(cat "$kept/Contents/mark" 2>/dev/null)" = old ] || problem "the previous app is not at $kept"
+[ ! -e "${kept%/previous.app}/Blackice.app" ] || problem 'the new app was left beside the previous one'
+done_case
+
+start 'an app another install puts in place as the previous one is put back stays, and nothing is nested in it'
+new_box racedback
+installed 0.0.9 1
+STUB=mv-raced-back
+run --force
+expect_status 1
+expect_app raced
+[ ! -e "$box/Applications/Blackice.app/previous.app" ] || problem 'the previous app is inside the other install'
+kept=$(echo "$box"/Applications/.blackice-install.*/previous.app)
+expect_output "the previous Blackice.app is at $kept"
+case $output in *'put the previous Blackice.app back'*) problem 'it says the previous app was put back' ;; esac
+[ "$(cat "$kept/Contents/mark" 2>/dev/null)" = old ] || problem "the previous app is not at $kept"
 done_case
 
 start 'a copy of another build leaves the installed app'
