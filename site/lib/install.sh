@@ -20,11 +20,11 @@
 
 set -eu
 
-VERSION=1.2.0
+VERSION=1.2.1
 # The SHA-256 of Blackice-$VERSION.zip, the file package.sh wrote and the release holds. The zip
 # must match it and the release's .sha256 file, so this script and the GitHub release must agree.
 # Each release sets it with VERSION.
-SHA256=3a3d3354a14fedd4a9289dfa23c2cd78b770d06b4a459dfa4cc8d061246c745e
+SHA256=e35c604f96e477936634ee0c3ce7db2f0566d09efe0b420a87a02c320e4f8dd2
 REPOSITORY=ValentinTorassa/blackice
 TEAM_ID=M294LK997M
 IDENTIFIER=com.valentorassa.blackice
