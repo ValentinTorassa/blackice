@@ -46,8 +46,9 @@ $ brew trust --cask valentintorassa/tap/blackice
 $ brew install --cask valentintorassa/tap/blackice
 ```
 
-Homebrew loads a cask from another tap only after `brew trust`. It checks the zip's SHA-256, not its signature: to check
-that, run the `codesign` and `spctl` lines below on `/Applications/Blackice.app`.
+Homebrew loads a cask from another tap only when it trusts it. The first line says so; `brew install` with the cask's
+full name would also trust it by itself, and prints `Trusted cask`. Homebrew checks the zip's SHA-256, not its
+signature: to check that, run the `codesign` and `spctl` lines below on `/Applications/Blackice.app`.
 
 ## By hand
 
