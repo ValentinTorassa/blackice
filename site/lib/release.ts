@@ -14,7 +14,8 @@ export const release = {
   /* app/install.sh serves lib/install.sh, which pins this same version. */
   curl: `curl -fsSL ${canonicalSiteUrl}/install.sh | sh`,
   /* Two commands: Homebrew loads a cask from a tap other than its own only
-     after `brew trust`. */
+     when it trusts it. `brew trust` says so on a line of its own; `brew install`
+     with the cask's full name would trust it too. */
   brew: 'brew trust --cask valentintorassa/tap/blackice\nbrew install --cask valentintorassa/tap/blackice',
 } as const
 
