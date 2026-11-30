@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.1 (30 November 2026)
 
 Fixed, from deepsec reviews of 1.2.0 on 29 and 30 November 2026:
 - `blackice run`: a log that could not be written (a full disk, an I/O error) went unnoticed. Its records were
