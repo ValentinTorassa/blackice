@@ -69,7 +69,7 @@ published is the install script with `BLACKICE_ZIP` and `--force`.
 
    launchd had the daemon again and its LaunchAgent file was back; `systemextensionsctl list` had the filter
    1.2.1/74 `[activated enabled]`; `status` said accept-all, 25 rules and 101 approvals. curl got HTTP 200 in
-   0.13 s. The 1.2.0 filter wrote no line as it stopped: in accept-all it held no connection.
+   0.13 s. When the 1.2.0 filter stopped was not read: `log show` has none of its lines after 15:22:52.
 
 2. What the new filter read back, and what it resumed. Its control lines:
 
@@ -176,7 +176,10 @@ in a test either. Steps 1 and 2 ran in accept-all, where every flow goes through
 unnamed by a kept destination would not have shown as a drop, and no run was made in ask mode on build 74 (build
 69 has one in P5-26). Which apps the five flows of `flows_resumed` belonged to is not in the public log, and
 whether a VPN's tunnel was among them was not established; Tailscale's own flows are never kept, since its rule
-covers any host. The time between the two filters in step 1 was not read. Claude Code could not sign in, so its
+covers any host. The time between the two filters in step 1 was not read: macOS kept none of the 1.2.0 filter's
+lines from its last 15 minutes, on a data volume 97% full. The fault test's counts are from its own copy of the
+log stream; the other lines of the filter quoted here were read with `log show`, which may lack lines of build 74
+too. Claude Code could not sign in, so its
 run shows the connections of a start that failed, not of a prompt answered. The menu bar was not looked at. With
 the owner's configuration this file reads three events that fx answered on build 74, all denials; an approval by
 fx on this build is in no step. The evals were not repeated: `integrations/` is the same as in 1.2.0. Homebrew's
