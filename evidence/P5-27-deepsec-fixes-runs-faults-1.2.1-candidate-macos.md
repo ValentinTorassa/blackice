@@ -10,6 +10,9 @@ fault test's 29 checks pass. When the daemon started again in it, the filter sen
 daemon skipped all 45 as already run; in the whole test no event's hook started twice. With the owner's file
 loaded again, the daemon took the new configuration at its next event and fx answered three events in 3.2 to
 6.9 s.
+After the release, Homebrew's own upgrade from the published 1.2.0 to the published 1.2.1 took one `blackice
+start` and no restart: the new filter started 253 ms after 1.2.0's had stopped and read back the same 437
+destinations, and `blackice run --log` logged a command's connections on the Homebrew install.
 None of the seven faults 1.2.1 fixes was produced in a step: the steps show that the fixed paths still do their
 work, and unit tests have the faults themselves. Phase 5.
 
@@ -25,7 +28,8 @@ that was off for the test and on again after it.
   29 and 30 November 2026 (the changelog's 1.2.1 section). Its notarization was accepted, its ticket is stapled,
   and `spctl` accepted it as `source=Notarized Developer ID`. `Blackice-1.2.1.zip` SHA-256
   `e35c604f96e477936634ee0c3ce7db2f0566d09efe0b420a87a02c320e4f8dd2`. Builds 72 and 73, from earlier commits of
-  the same branch, were never installed.
+  the same branch, were never installed;
+- 1.2.1 as published, for step 5: the cask at the tap's a8ebbf4, which has that zip and that SHA-256.
 
 Build 74's tree differs from the one CI passed on (5ca467f, run 46415710497) only in the version of the two
 Info.plist files. On this Mac, with Swift 6.4.2, b3feba5's `macos/` passed the steps of `.github/workflows/ci.yml`:
@@ -37,7 +41,7 @@ as this release has it, with its pin of that zip; `site/tests/install.test.sh` p
 25 rules, 1 hook. The owner had switched the filter to accept-all before step 1, and steps 1 and 2 ran in it. For
 the fault test the script's own (ask mode, 1 rule, the `/bin/sh` test hook, 30 s to answer).
 
-**Run.** 30 November 2026 (UTC−3). The owner ran the four steps in his own terminal, from scripts that run each
+**Run.** 30 November 2026 (UTC−3). The owner ran the five steps in his own terminal, from scripts that run each
 command and keep its output, and answered every Touch ID and Homebrew's password prompt. Claude Code sessions on
 the Mac built and signed build 74, wrote the scripts and read the logs. A replacement with a build that is not
 published is the install script with `BLACKICE_ZIP` and `--force`.
@@ -51,6 +55,14 @@ published is the install script with `BLACKICE_ZIP` and `--force`.
    127.0.0.1; traceroute and sudo; a ninth run; standard input from a pipe; a run inside a run; Claude Code.
 3. 15:58:11, on 74: `macos/scripts/fault-test.sh` from b3feba5, under `script`, which kept everything it printed.
 4. 16:00:13: `blackice start`, which loaded the owner's file again; the fault test leaves its own, in accept-all.
+5. 19:03:50, with the release and the 1.2.1 cask published at 18:22, in two stages, with Homebrew
+   7.0.17-50-g1e2cb9b. The first: `blackice stop` and build 74's app to the Trash; `brew install --cask
+   valentintorassa/tap/blackice`, with Homebrew's copy of the tap at the commit of the 1.2.0 cask (b92b93c) and no
+   `brew trust` before it; the tap back at its main; `blackice start`. The second, at 19:04:22: `blackice mode
+   accept-all`, so that Homebrew's download would not wait for an answer; `brew upgrade --cask
+   valentintorassa/tap/blackice`; `blackice status`; `blackice run --log -- /usr/bin/true`; `blackice start`;
+   `blackice status`; `blackice run --log -- curl https://www.ietf.org/`; the filters' control lines; `blackice
+   mode ask`.
 
 **Results.**
 
@@ -166,6 +178,59 @@ published is the install script with `BLACKICE_ZIP` and `--force`.
    answered three events of other apps' connections in the next two minutes, each with a deny: 6.9 s, 3.2 s and
    4.1 s after its hook started. `status` then said ask mode, fx, 25 rules and 94 approvals.
 
+7. Homebrew's own upgrade from the published 1.2.0 to the published 1.2.1 (step 5). The times are the system
+   log's.
+
+   Homebrew no longer trusted the cask: its `uninstall` takes a cask off its list of trusted ones, and step 1
+   had run it. Before the first stage `brew info --cask valentintorassa/tap/blackice` answered `Refusing to load
+   cask valentintorassa/tap/blackice from untrusted tap valentintorassa/tap`. `brew install --cask` with the
+   cask's full name then printed `Trusted cask` for it and installed 1.2.0 (build 71). On 1.2.0, `start` printed
+   `✓ blackice is on in ask mode, fx answers` and exited with 0.
+
+   ```text
+   19:03:54.725  build 74's filter, from the install script: control stopped reason_1
+   19:04:19.214  build 71's filter: control started mode ask, 25 allow rules, 1 hook, generation 1
+   19:04:24.650  build 71's filter: control configuration_installed mode accept-all, 25 allow rules, 1 hook, generation 2
+   19:04:33.677  build 71's filter: control stopped reason_1
+   19:04:33.921  build 74's filter: control identities_restored 87
+   19:04:33.922                     control approvals_restored 87
+   19:04:33.928                     control flows_restored 437
+   19:04:33.930                     control started mode accept-all, 25 allow rules, 1 hook, generation 3
+   19:04:34.198                     control xpc daemon_registered 3
+   19:06:33.933                     control flows_resumed 2
+   ```
+
+   `brew upgrade` printed `1.2.0 -> 1.2.1` and `Removing launchctl service`; neither stage printed a password
+   prompt. After it the app was 1.2.1 (build 74), launchd no longer had the daemon and its LaunchAgent file was
+   gone. The first commands after the upgrade:
+
+   ```text
+   $ blackice status
+   blackice is on in accept-all mode (switched with blackice mode or the menu; blackice.toml has ask)
+     rules      25
+     daemon     not running, so no hook runs: blackice agent install
+     filter     still build 71, and this app is build 74: blackice start finishes the upgrade
+   $ blackice run --log -- /usr/bin/true
+   blackice run: cannot reach blackice's filter. blackice was upgraded to build 74, but macOS still runs build 71's network extension. blackice start finishes the upgrade.
+   ```
+
+   `run` exited with 69. `start` printed `Keeping accept-all mode from blackice mode or the menu; the file says
+   ask`, `✓ blackice is on in accept-all mode` and `✓ The daemon runs your hooks, now and at each login`, and
+   exited with 0: launchd had the daemon again, with its LaunchAgent file, and `systemextensionsctl list` had
+   the filter 1.2.1/74 `[activated enabled]`. Build 74's filter started 253 ms after build 71's had stopped,
+   the time step 1 could not read, and read back 437 kept destinations. 120 s later it logged `flows_resumed
+   2`: two UDP flows were given a kept host name, both of a process that ran before the filter started. The line
+   carries `new_process` only when a flow was left to a lookup, and none was.
+
+   On that install, `blackice run --log -- curl https://www.ietf.org/` got HTTP 200 in 0.37 s and summed up `2
+   connections to 1 host`: the log's two lines are www.ietf.org on port 443 by `com.apple.curl`, one over IPv6
+   and one over IPv4. `blackice mode ask` printed `✓ Now in ask mode, fx answers` (`control
+   configuration_installed mode ask, 25 allow rules, 1 hook, generation 4` at 19:04:43.460). The daemon was sent
+   that configuration at its next event (`control xpc daemon_configuration_sent 4` at 19:04:56.631), and fx
+   answered three events of other apps' connections in the next minute, each with a deny, after its hook had run
+   3.9 s, 3.9 s and 4.1 s. The app Homebrew installed passes `codesign --verify --deep --strict`, and `spctl`
+   accepts it as `source=Notarized Developer ID`.
+
 **Limits.** One Mac, macOS 27.0.1. The seven faults were produced in no step. A run's log that cannot be written; a
 connection that reaches the filter after its process ended, with its PID taken by a process of a run; a
 configuration installed between the filter's reading of the generation and its collecting of the waiting events;
@@ -182,5 +247,10 @@ log stream; the other lines of the filter quoted here were read with `log show`,
 too. Claude Code could not sign in, so its
 run shows the connections of a start that failed, not of a prompt answered. The menu bar was not looked at. With
 the owner's configuration this file reads three events that fx answered on build 74, all denials; an approval by
-fx on this build is in no step. The evals were not repeated: `integrations/` is the same as in 1.2.0. Homebrew's
-own upgrade from 1.2.0 to 1.2.1 cannot run before the release.
+fx on this build is in no step. The evals were not repeated: `integrations/` is the same as in 1.2.0.
+In step 5 the published 1.2.0 had been on for 14.5 s, in ask mode for the first 5.4 s, when Homebrew replaced
+it, and no connection is known to have been decided by it. The upgrade ran in accept-all; one in ask mode, where
+Homebrew's download waits for an answer, is in no step. Homebrew already had the tap, and macOS had run both
+extensions before: an install on a Mac that never had either was not made. That `brew install` trusts a cask
+named in full on such a Mac too is read from Homebrew's source (`cmd/install.rb` of 7.0.0 and 7.0.17), not from a
+run. Which apps the two flows of step 5's `flows_resumed` belonged to is not in the public log.
