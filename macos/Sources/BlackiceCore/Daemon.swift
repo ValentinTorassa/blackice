@@ -55,6 +55,20 @@ func daemonLinePrefix(at date: Date, pid: pid_t) -> String {
     "\(EventLog.timestamp(date)) [\(pid)] blackice daemon: "
 }
 
+/// Sets the files the daemon's stdout and stderr go to (`descriptors`) to mode 0600, when they
+/// are regular files of the current user's: launchd creates daemon.out.log and daemon.err.log
+/// with mode 0644. Their directory is private, which keeps others out today, but a file moved or
+/// copied out of it takes its own mode along, and the event log beside them is 0600 by itself.
+/// A terminal or a pipe is left as it is, and so is a file of another user's.
+public func makeDaemonOutputPrivate(_ descriptors: [Int32] = [STDOUT_FILENO, STDERR_FILENO]) {
+    for descriptor in descriptors {
+        var info = stat()
+        guard fstat(descriptor, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG, info.st_uid == geteuid(),
+              (info.st_mode & 0o7777) != 0o600 else { continue }
+        _ = fchmod(descriptor, 0o600)
+    }
+}
+
 /// The hooks and the timeout the daemon runs with. They come only from the configuration the
 /// extension holds, the one `blackice start` and `blackice mode` saved after Touch ID, and never
 /// from a file: any program of the user can start `blackice daemon`, but it cannot choose the
@@ -190,8 +204,8 @@ public struct UserAccount: Equatable, Sendable {
 
 /// Where `blackice daemon` keeps its files. Callers pass the directories from `UserAccount`.
 public enum DaemonPaths {
-    /// ~/Library/Logs/blackice, private (0700): the event log, and launchd's copies of the
-    /// daemon's stdout and stderr.
+    /// ~/Library/Logs/blackice, private (0700): the event log, the logs set aside before it
+    /// (`EventLog.rotated`), and launchd's copies of the daemon's stdout and stderr.
     public static func logDirectory(home: URL) -> URL {
         home.appendingPathComponent("Library/Logs/blackice", isDirectory: true)
     }
@@ -242,6 +256,19 @@ public final class Daemon: Sendable {
         if let run = FailingHooks.read(url: log.url, minimum: 1) {
             failures.count = run.count
             failures.since = run.since
+        }
+    }
+
+    /// Sets the event log aside when it has grown past `limit` (`EventLog.rotate`), and says so
+    /// with `say`. For the start of the daemon, once `init` has read the end of the log and
+    /// before the first event. A rotation that cannot be done is said once, here, and the log
+    /// goes on in the file it has; the next start tries again.
+    public func rotateLog(past limit: off_t = EventLog.rotationBytes, say: (String) -> Void = { daemonLine($0) }) {
+        do {
+            guard try log.rotate(past: limit) else { return }
+            say("the event log was set aside as \(EventLog.rotated(log.url, 1).lastPathComponent), and a new one starts")
+        } catch {
+            say("the event log was not set aside: \(error)")
         }
     }
 

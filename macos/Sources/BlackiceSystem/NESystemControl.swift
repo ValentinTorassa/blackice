@@ -614,6 +614,7 @@ public final class NESystemControl: SystemControlling {
         guard Self.isSignedHost(), let teamID = CodeIdentity.current()?.teamID else {
             return UnsignedSystem().runDaemon(output: output)
         }
+        makeDaemonOutputPrivate()
         let log: EventLog
         let runner: HookRunner
         do {
@@ -627,10 +628,15 @@ public final class NESystemControl: SystemControlling {
             return ExitCode.software
         }
         let daemon = Daemon(log: log, runner: runner)
+        // After the daemon has read the end of the log, and before any event reaches it.
+        daemon.rotateLog()
         let intake = XPCEventIntake(teamID: teamID,
                                     onVerdict: { eventID, verdict in daemon.recordVerdict(eventID: eventID, verdict) },
                                     report: { line in daemonLine(line) })
-        daemonLine("event log \(log.url.path)", to: .standardOutput)
+        // On stderr, with the daemon's other lines. Up to 1.2.1 it was the one line the daemon
+        // wrote to stdout, at every start: by 6 December 2026 one Mac's daemon.out.log held 1,238
+        // copies of it and nothing else.
+        daemonLine("event log \(log.url.path)")
 
         // launchd sends SIGTERM at `blackice agent install`, at logout and on `launchctl kill
         // TERM`. The hooks run in process groups of their own, which the signal does not reach,

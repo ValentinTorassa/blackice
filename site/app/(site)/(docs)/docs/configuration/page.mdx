@@ -228,4 +228,6 @@ The answer is for the event's app and host, never for anything the hook prints. 
 
 A deny is remembered for 10 minutes, whoever gave it: the app's new connections to that host are dropped at once, with no hook. A rule still allows what it names, and an approval replaces the denial. No answer in time is not remembered.
 
+The daemon keeps its event log in `~/Library/Logs/blackice`. When it starts and finds `events.jsonl` past 20 MiB, it sets it aside as `events.1.jsonl` and goes on in a new file; the three latest are kept, up to `events.3.jsonl`, all readable by you alone.
+
 The event log, `~/Library/Logs/blackice/events.jsonl`, records each `hook_answer`, or `hook_no_answer` with the reason. Of an unrecognized line it keeps only the first 24 characters, and nothing else of a hook's output.

@@ -17,7 +17,13 @@ import Foundation
 //
 // The event token is never written to the log, and neither is a hook's stdout: an answer is
 // logged as what it means, and a line that is not one only as a short printable prefix, with
-// the start of the line before it. There is no rotation yet.
+// the start of the line before it.
+//
+// The log does not grow without end: a daemon that starts and finds it past 20 MiB sets it aside
+// as events.1.jsonl and goes on in a new file, and three of those are kept (`rotate`). Up to
+// 1.2.1 nothing made it shorter: on one Mac it grew to 10 MB in 33 days, from 3 November to 6
+// December 2026, tests included. Those who read only the end of the log read the end of
+// events.1.jsonl before a file that has just started (`EventLogTail`).
 
 public enum Verdict: String, Codable, Sendable {
     case approved
@@ -71,6 +77,11 @@ public final class EventLog: @unchecked Sendable {
     public static let maximumStderrCharacters = 2048
     public static let stderrHeadCharacters = 512
     public static let stderrTailCharacters = maximumStderrCharacters - stderrHeadCharacters
+    /// The size past which the daemon sets the log aside when it starts (`rotate`): 20 MiB, some
+    /// two months of the Mac it was measured on.
+    public static let rotationBytes: off_t = 20 << 20
+    /// How many logs set aside are kept: events.1.jsonl, the newest, to events.3.jsonl.
+    public static let rotatedFiles = 3
 
     public let url: URL
     private let lock = NSLock()
@@ -168,6 +179,77 @@ public final class EventLog: @unchecked Sendable {
         close(fd)
         fd = replacement
         lineOpen = false
+    }
+
+    /// The name of the `number`th log set aside for the log at `url`, the newest first:
+    /// events.1.jsonl for events.jsonl.
+    public static func rotated(_ url: URL, _ number: Int) -> URL {
+        let kind = url.pathExtension
+        let named = url.deletingPathExtension().appendingPathExtension(String(number))
+        return kind.isEmpty ? named : named.appendingPathExtension(kind)
+    }
+
+    /// Sets the log aside when it is longer than `limit`: it becomes events.1.jsonl, the file
+    /// that had that name events.2.jsonl, that one events.3.jsonl, and what was events.3.jsonl
+    /// goes. The next record goes to a new file at the log's path, opened here with the same
+    /// checks as the first. Returns whether the log was set aside.
+    ///
+    /// The daemon does this once, when it starts (`Daemon.rotateLog`): a record is one write to
+    /// one file, so none is lost or split, whenever it is done.
+    ///
+    /// Everything is checked before anything moves. The directory must still be private, and
+    /// each name a log set aside would take must be free or hold what the log itself must be: a
+    /// regular file of the current user's with a single link, never a symlink. A rotation that
+    /// cannot be done throws and changes nothing. Only a move that fails after those checks (a
+    /// file made immutable, a disk error) leaves the files moved before it under their new names,
+    /// where the next rotation finds them. Every file kept is left at mode 0600.
+    @discardableResult
+    public func rotate(past limit: off_t = EventLog.rotationBytes) throws -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard fd >= 0 else { throw FileSafetyError(url.path, "the log is closed") }
+        try followPath()
+        var held = stat()
+        guard fstat(fd, &held) == 0 else { throw FileSafetyError(url.path, "cannot inspect the log: \(errnoText(errno))") }
+        guard held.st_size > limit else { return false }
+        try PrivateDirectory.ensure(url.deletingLastPathComponent())
+        let older = (1...Self.rotatedFiles).map { Self.rotated(url, $0) }
+        let present = try older.map { try Self.holdsLog($0) }
+        // The oldest first. Each takes the next name, and rename(2) puts it in the place of the
+        // file that had it, so the oldest of all goes with no step of its own.
+        for index in older.indices.dropFirst().reversed() where present[index - 1] {
+            try Self.move(older[index - 1], to: older[index])
+        }
+        try Self.move(url, to: older[0])
+        for file in older where (try? Self.holdsLog(file)) == true { _ = chmod(file.path, 0o600) }
+        let replacement = try Self.open(url)
+        close(fd)
+        fd = replacement
+        lineOpen = false
+        return true
+    }
+
+    /// Whether `url` holds a log set aside: false when nothing has that name. Throws for anything
+    /// else there than a regular file of the current user's with a single link.
+    private static func holdsLog(_ url: URL) throws -> Bool {
+        var info = stat()
+        guard lstat(url.path, &info) == 0 else {
+            if errno == ENOENT { return false }
+            throw FileSafetyError(url.path, "cannot inspect the log set aside: \(errnoText(errno))")
+        }
+        let problem: String? =
+            (info.st_mode & S_IFMT) != S_IFREG ? "is not a regular file"
+            : info.st_uid != geteuid() ? "is owned by another user"
+            : info.st_nlink != 1 ? "has more than one link"
+            : nil
+        if let problem { throw FileSafetyError(url.path, problem) }
+        return true
+    }
+
+    private static func move(_ url: URL, to target: URL) throws {
+        guard rename(url.path, target.path) == 0 else {
+            throw FileSafetyError(url.path, "cannot rename it to \(target.lastPathComponent): \(errnoText(errno))")
+        }
     }
 
     /// For tests: makes every later append fail.

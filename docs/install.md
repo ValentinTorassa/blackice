@@ -227,7 +227,9 @@ you to confirm removing the extension in a dialog of its own. It needs no networ
 `brew uninstall --cask blackice` in place of `rm`, after `blackice stop`: Homebrew cannot remove the extension. Removing
 the app needs App Management for Terminal (System Settings → Privacy & Security → App Management).
 `systemextensionsctl list` may show the extension waiting to uninstall until the next restart. Your settings and logs,
-the logs of `blackice run` included, stay; to remove them too: `rm -rf ~/.config/blackice ~/Library/Logs/blackice`. `~/.config/blackice/agent` holds the
+the logs of `blackice run` included, stay; to remove them too: `rm -rf ~/.config/blackice ~/Library/Logs/blackice`. The
+event log there, `events.jsonl`, is set aside past 20 MiB when the daemon starts, and three older ones are kept
+(`events.1.jsonl` to `events.3.jsonl`). `~/.config/blackice/agent` holds the
 agents' homes, with the sign-ins of fx, Codex and opencode as files; Claude Code keeps its sign-in in the keychain.
 `brew uninstall --zap --cask blackice` removes `~/.config/blackice/agent` and `~/Library/Logs/blackice` and keeps
 `blackice.toml`.

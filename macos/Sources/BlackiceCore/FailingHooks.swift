@@ -65,19 +65,11 @@ public struct FailingHooks: Equatable, Sendable {
         return parse(tail.data, partialFirstLine: tail.partial, minimum: minimum)
     }
 
-    /// The last `tailBytes` of the log at `url`, and whether they start inside the file; nil when
-    /// there is no log to read.
+    /// The last `tailBytes` of the log at `url`, and whether they start inside a file; nil when
+    /// there is no log to read. With a log the daemon has just started, the end of the one it set
+    /// aside comes first (`EventLogTail`).
     static func tail(of url: URL) -> (data: Data, partial: Bool)? {
-        let descriptor = open(url.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
-        guard descriptor >= 0 else { return nil }
-        defer { close(descriptor) }
-        var info = stat()
-        guard fstat(descriptor, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else { return nil }
-        let start = max(0, info.st_size - off_t(tailBytes))
-        var data = Data(count: Int(info.st_size - start))
-        let read = data.withUnsafeMutableBytes { pread(descriptor, $0.baseAddress, $0.count, start) }
-        guard read >= 0 else { return nil }
-        return (data.prefix(read), start > 0)
+        EventLogTail.read(url, bytes: tailBytes)
     }
 
     /// The run in `data`, a stretch of the log (`Tally`); nil when there are fewer than `minimum`.
