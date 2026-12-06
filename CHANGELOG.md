@@ -1,5 +1,62 @@
 # Changelog
 
+## Unreleased
+
+Fixed, from the Mac's event log of 12 November to 6 December 2026:
+- An interpreter's script (`app.script` in an event, `--script` in an approval) was read from its arguments in two
+  ways that named something that is not a script. `python3 - ARG` reads its script from standard input, and ARG, the
+  script's own first argument, was named. And options written together, as in `python3 -uc CODE`, `bash -lc COMMAND`,
+  `node -pe CODE` and `perl -ne CODE`, were read as one word, so the code after them was named: it went into the event
+  the agent reads and into the event log, and it was what an approval "for this script" covered. On the Mac, 14 events
+  of 30 November and 4 December carried such an argument. Each interpreter's options are now read one letter at a
+  time, from a table of the letters that take no value, take one, or carry code. A script on standard input (a lone
+  `-`, or `-s` for a shell), code on the command line and a letter the table does not have name no script, as
+  `python3 -c` always did. A shell reads a lone `-` as it reads `--`, so there the next argument is the script. A
+  script's name still proves nothing on its own.
+- `blackice report` counted as dropped the connections that sent nothing for 2 minutes (`idle_before_hello`): in the
+  24 hours before 6 December, 264 of the 4,242 drops it counted, 156 of them the answering agent's own. They had no
+  socket left when the filter let them go (docs/plan.md, "Held flows with no socket"). The report now counts them
+  apart from the drops, by app; the filter logs them as before.
+- A connection its app closed with its TLS hello begun and not whole was logged as `tls_unparsed`, the reason of a
+  hello that cannot be read as TLS, so a connection its own app gave up read as one blackice refused. It is now
+  `closed_mid_hello`, and the report counts it apart, as it does `closed_before_hello`.
+- `blackice run --log`: a command that opened no connection left an empty log file, 60 of the 104 in the folder on the
+  Mac. The file is now removed when the command ends, and the summary says that no log was kept. A log that is empty
+  because the filter's records stopped coming, or because it could not be written, stays.
+
+Changed:
+- Three of Apple's daemons reach link-local addresses (`fe80::/10`) without a rule, in ask and block-all:
+  `identityservicesd`, `rapportd` and `universalcontrol`, the link between the Mac and the owner's iPhone and nearby
+  devices (decided on 6 December 2026). Those connections carry no host name, so an agent had nothing to judge them
+  by: from 12 November to 6 December, `identityservicesd` was asked about 757 times, denied 301 times, timed out 451
+  times, most of them with the Mac asleep, and approved 5 times, and while it was dropped whatever needs the iPhone
+  did not work. They were 726 of the 1,730 questions of 1 to 6 December. macOS gives a link-local destination no
+  interface, so this covers any host on any link the Mac is on, for those three daemons and no other code. The log
+  says `apple_service;link_local`, and `apple_services = false` turns it off with the table. A UDP flow of the three
+  to such an address, dropped as `no_host` until now, passes too.
+- The Apple services table has 43 more services and the hosts that 18 of its entries lacked, from a second pass over
+  the Mac's log, as on 5 November: the App Store and Music apps, Game Center, Family Sharing, Shared Albums, StoreKit,
+  Software Update's other pieces and others, each to the hosts it was seen at. They were 226 of the 1,730 questions of
+  1 to 6 December, nearly all approved. Left out though they reached only Apple's domains: the service that runs the
+  owner's shortcuts, which fetch any URL, and two helpers of Safari.
+- Safari's Safe Browsing service and Private Cloud Compute reach the relays they send their requests through, on other
+  companies' domains, where the agent had approved them 23 times and denied them 28 (decided on 6 December 2026). Each
+  of the two gets the exact relay hosts it was seen to use (`ohttp-relay1.fastly-edge.com`,
+  `apple-relay.fastly-edge.com`, `apple-relay.cloudflare.com`), with no pattern, and no other service gets them.
+  Besides the certificate checks they are the table's only hosts outside Apple's domains.
+- `blackice status` and the menu say why the answering agent keeps failing when its error was on stdout. They showed
+  the last line of its stderr, and some programs write nothing there: on the Mac from 20 to 29 November one agent's
+  hook exited with status 1 235 times in a row, and all the log had was the status. For a hook that exits with another
+  status than 0 or dies of a signal, `hook_no_answer` and `hooks_failing` now carry `stdout_line`, the first 120
+  characters of its last line on stdout, printable ASCII only, and the reason shown is the stderr line, else that one,
+  else the reason in words. Until now the log kept nothing of a hook's stdout beyond 24 characters of a line that is
+  no answer.
+
+Eval:
+- `integrations/eval`: four more cases with the owner's notes, 16 now, over 55 events: an interpreter with no script
+  to a host the notes list for a script, a script the notes name to the host they list for it, another script to that
+  host, and the named script to an analytics host they do not list. Not yet run against any agent.
+
 ## 1.2.1 (30 November 2026)
 
 Fixed, from deepsec reviews of 1.2.0 on 29 and 30 November 2026:
