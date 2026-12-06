@@ -12,6 +12,8 @@ import Foundation
 /// An event's hooks run again when the daemon's own end stopped one (`daemon_stopping`), when one
 /// started or queued has no end in the log (the daemon was killed), or when none ran at all. So do
 /// those of an event whose `event_received` is before the stretch read: nothing is assumed of it.
+/// A hook that was about to run in the answering agent's place (`hook_fallback`) counts as queued:
+/// the hook before it ended, but the event's hooks had not.
 ///
 /// They also run again when a hook answered and the answer did not reach the extension
 /// (`answer_refused` with `unreachable` or `reply_timeout`, or no record after `hook_answer`): the
@@ -67,6 +69,8 @@ public struct EndedEvents: Sendable, Equatable {
             switch type {
             case "hook_queued", "hook_started":
                 if let line { state.open.insert(line) }
+            case "hook_fallback":
+                if let next = record["to_hook_line"] as? Int { state.open.insert(next) }
             case "hook_dropped":
                 if let line { state.open.remove(line) }
             case _ where Self.ends.contains(type):

@@ -214,7 +214,10 @@ extension CLI {
         // Only where hooks run: in ask mode, under a configuration that has some; and only while
         // the latest failed within the hour, as the menu says it.
         if ask, !config.activeHooks.isEmpty, let failing = report.failingHooks, failing.isRecent(at: now) {
-            row("hooks", failingLine(failing, now: now, timeZone: timeZone))
+            // The agent whose hook answered in the failing one's place, when this configuration
+            // has a fallback hook on that line.
+            let fallback = failing.fallbackLine.flatMap { line in config.fallbackHooks.first { $0.line == line } }
+            row("hooks", failingLine(failing, now: now, timeZone: timeZone, answeredBy: fallback?.program?.instructions?.title))
         }
         if !config.activeHooks.isEmpty, !report.daemonRunning { row("daemon", "not running, so no hook runs: blackice agent install") }
         if let text = report.file, !configuration.isStarted(from: text) { row("file", fileLine(file, against: configuration)) }
@@ -256,8 +259,10 @@ extension CLI {
     /// `status`'s line for hooks that keep giving no answer: "failing since 14:02 (297 in a row,
     /// the last at 16:40): fx ask: API request failed · HTTP 502". The times are the first one's
     /// and the latest one's, with the day when that was not today. The reason is cut at 100
-    /// characters and made safe for the terminal.
-    static func failingLine(_ failing: FailingHooks, now: Date, timeZone: TimeZone) -> String {
+    /// characters and made safe for the terminal. When another connected agent answered events in
+    /// the failing one's place (`BlackiceConfig.fallbackHooks`), the line ends with how many, and
+    /// with that agent's name when `answeredBy` gives it: "; Codex answered 212 in its place".
+    static func failingLine(_ failing: FailingHooks, now: Date, timeZone: TimeZone, answeredBy: String? = nil) -> String {
         var line = "failing"
         if let since = failing.since {
             line += " since " + clockTime(since, now: now, timeZone: timeZone) + (failing.atLeast ? " or earlier" : "")
@@ -266,6 +271,9 @@ extension CLI {
             + (failing.last.map { ", the last at " + clockTime($0, now: now, timeZone: timeZone) } ?? "") + ")"
         if let reason = failing.reason {
             line += ": " + Describe.terminalSafe(reason.count > 100 ? String(reason.prefix(99)) + "…" : reason)
+        }
+        if failing.fallbackAnswered > 0 {
+            line += "; \(answeredBy ?? "another agent") answered \(failing.fallbackAnswered) in its place"
         }
         return line
     }
@@ -314,12 +322,16 @@ extension CLI {
         }
     }
 
-    /// Who answers in ask mode, for `status`: "Claude Code", "Claude Code; also connected: fx".
+    /// Who answers in ask mode, for `status`: "Claude Code", "Claude Code; when it fails: fx, then
+    /// Codex" for the agents whose hooks answer in its place, in that order
+    /// (`BlackiceConfig.fallbackHooks`), and "Claude Code; also connected: fx" with
+    /// `fallback = false`.
     static func answeringLine(_ config: BlackiceConfig) -> String {
         let answering = config.answering
         let others = answering.agents.filter { answering.answerer != .agent($0) }.map(\.title)
         switch answering.answerer {
         case .agent(let instructions)?:
+            if !config.fallbackHooks.isEmpty { return instructions.title + "; when it fails: " + others.joined(separator: ", then ") }
             return instructions.title + (others.isEmpty ? "" : "; also connected: \(listed(others))")
         case .you?:
             return (config.activeHooks.isEmpty ? "you, with blackice pending" : "your hooks") +

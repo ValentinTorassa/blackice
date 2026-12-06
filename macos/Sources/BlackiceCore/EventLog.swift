@@ -46,13 +46,22 @@ public enum LogRecord: Sendable {
     case hookStarted(eventID: String, hookLine: Int, pid: Int32, waited: TimeInterval = 0)
     case hookFinished(eventID: String, HookResult)
     /// A hook that ran answered on its stdout; the daemon sends the answer to the extension.
-    case hookAnswered(eventID: String, hookLine: Int, HookAnswer)
+    /// `fallback` for a hook that ran in the answering agent's place (`hookFallback`); written
+    /// only when true.
+    case hookAnswered(eventID: String, hookLine: Int, HookAnswer, fallback: Bool = false)
     /// A hook that ran gave no answer. An unrecognized line is logged only as a short prefix, and
     /// the line before it, when there is one, as another (`previousPrefix`). `stdoutLine` is the
     /// start of the last line a hook wrote to stdout before it exited with another status or died
     /// of a signal (`HookAnswer.failedLinePrefix`); it is written for those two reasons only.
+    /// `fallback` for a hook that ran in the answering agent's place; written only when true.
     case hookNoAnswer(eventID: String, hookLine: Int, HookResult.NoAnswer, previousPrefix: String? = nil,
-                      stdoutLine: String? = nil)
+                      stdoutLine: String? = nil, fallback: Bool = false)
+    /// The hook of line `hookLine` gave no answer of its own making (`reason`, as in its
+    /// `hook_no_answer`), or was not run because the answering agent has failed
+    /// `FailingHooks.threshold` times in a row and was tried less than
+    /// `Daemon.retryAnswererAfter` ago (`reason` is "failing"): the hook of line `toHookLine`, the
+    /// next connected agent's, runs for the event in its place (`BlackiceConfig.fallbackHooks`).
+    case hookFallback(eventID: String, hookLine: Int, toHookLine: Int, reason: String)
     /// The extension did not take a hook's answer: `reason` is its short code (token_spent when
     /// another hook answered first, token_expired, ...), "reply_timeout" when it did not reply in
     /// time, or "unreachable".
@@ -64,9 +73,12 @@ public enum LogRecord: Sendable {
     /// one's, `stderrLine` the last line it wrote to stderr with something on it, escape sequences
     /// out (`FailingHooks.lastLine`), `stdoutLine` the start of its last line on stdout when it
     /// exited with another status or died of a signal (as in its `hook_no_answer`), written only
-    /// when there is one, and `since` is when the first of them ended, also before the daemon last
-    /// started. `blackice status` and the menu read it.
-    case hooksFailing(count: Int, reason: String, stderrLine: String, stdoutLine: String? = nil, since: Date)
+    /// when there is one, `fallbackAnswered` how many events another agent's hook has answered in
+    /// the answering agent's place since the run began, written only when there are some, and
+    /// `since` is when the first of them ended, also before the daemon last started. `blackice
+    /// status` and the menu read it.
+    case hooksFailing(count: Int, reason: String, stderrLine: String, stdoutLine: String? = nil, fallbackAnswered: Int = 0,
+                      since: Date)
     /// A hook answered after `after` hooks in a row had failed, 3 or more.
     case hooksRecovered(after: Int)
 }
@@ -265,10 +277,11 @@ public final class EventLog: @unchecked Sendable {
                     + String(result.stderr.suffix(stderrTailCharacters)) : result.stderr)
                 if cut || result.stderrTruncated { fields["stderr_truncated"] = .bool(true) }
             }
-        case .hookAnswered(let eventID, let hookLine, let answer):
+        case .hookAnswered(let eventID, let hookLine, let answer, let fallback):
             fields["type"] = .string("hook_answer")
             fields["event"] = .string(eventID)
             fields["hook_line"] = .int(hookLine)
+            if fallback { fields["fallback"] = .bool(true) }
             switch answer {
             case .approve(let seconds):
                 fields["answer"] = .string("approve")
@@ -276,11 +289,12 @@ public final class EventLog: @unchecked Sendable {
             case .deny:
                 fields["answer"] = .string("deny")
             }
-        case .hookNoAnswer(let eventID, let hookLine, let missing, let previousPrefix, let stdoutLine):
+        case .hookNoAnswer(let eventID, let hookLine, let missing, let previousPrefix, let stdoutLine, let fallback):
             fields["type"] = .string("hook_no_answer")
             fields["event"] = .string(eventID)
             fields["hook_line"] = .int(hookLine)
             fields["reason"] = .string(missing.reason)
+            if fallback { fields["fallback"] = .bool(true) }
             let failedLine = stdoutLine.flatMap { $0.isEmpty ? nil : Field.string($0) }
             switch missing {
             case .exitStatus(let status):
@@ -295,6 +309,12 @@ public final class EventLog: @unchecked Sendable {
             case .unsafeHome(let path): fields["path"] = .string(path)
             case .deadline, .output: break
             }
+        case .hookFallback(let eventID, let hookLine, let toHookLine, let reason):
+            fields["type"] = .string("hook_fallback")
+            fields["event"] = .string(eventID)
+            fields["hook_line"] = .int(hookLine)
+            fields["to_hook_line"] = .int(toHookLine)
+            fields["reason"] = .string(reason)
         case .answerRefused(let eventID, let hookLine, let reason):
             fields["type"] = .string("answer_refused")
             fields["event"] = .string(eventID)
@@ -304,12 +324,13 @@ public final class EventLog: @unchecked Sendable {
             fields["type"] = .string("verdict")
             fields["event"] = .string(eventID)
             fields["verdict"] = .string(verdict.rawValue)
-        case .hooksFailing(let count, let reason, let stderrLine, let stdoutLine, let since):
+        case .hooksFailing(let count, let reason, let stderrLine, let stdoutLine, let fallbackAnswered, let since):
             fields["type"] = .string("hooks_failing")
             fields["count"] = .int(count)
             fields["reason"] = .string(reason)
             fields["stderr_line"] = .string(stderrLine)
             fields["stdout_line"] = stdoutLine.flatMap { $0.isEmpty ? nil : Field.string($0) }
+            if fallbackAnswered > 0 { fields["fallback_answered"] = .int(fallbackAnswered) }
             fields["since"] = .string(timestamp(since))
         case .hooksRecovered(let after):
             fields["type"] = .string("hooks_recovered")

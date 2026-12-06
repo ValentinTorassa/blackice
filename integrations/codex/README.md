@@ -160,6 +160,7 @@ not that they always will.
   upgrade that renames one stops the hook (`--strict-config`) or, for a feature, may turn something back on. Run
   the eval again after upgrading.
 - **Usage limits.** A plan that hits its limit answers with an error, and every connection is denied at its
-  deadline until the limit resets.
+  deadline until the limit resets. With another agent connected, that one answers in its place (`fallback` under
+  `[agent]`).
 - **Several at once.** The daemon runs up to 4 hooks at once, so up to 4 Codex processes share one sign-in and
   renew it together.

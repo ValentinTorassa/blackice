@@ -218,13 +218,28 @@ public enum DaemonPaths {
 /// log. It does not decide anything itself. A hook answers on its stdout (`HookAnswer`), and the
 /// daemon sends that answer to the extension for the event's app and host, with the event's
 /// token, which no hook ever gets.
+///
+/// When the agent that answers fails by itself, the next connected agent answers that event
+/// (`BlackiceConfig.fallbackHooks`, `answer(_:with:then:_:send:)`). On 20 and 29 November 2026 one
+/// agent's hook exited with status 1 in about 200 ms for every event, two other agents were
+/// connected, and 168 of 183 and 169 of 188 events were dropped at their timeout.
 public final class Daemon: Sendable {
+    /// How long after the answering agent was last tried a new event goes straight to the next
+    /// agent, once the answering one has failed `FailingHooks.threshold` times in a row. An agent
+    /// that fails fast costs little to try, but one that fails slowly (a provider that answers
+    /// with an error after 20 s) would leave the next agent too little of the event's time.
+    public static let retryAnswererAfter: TimeInterval = 600
+    /// The `reason` of a `hook_fallback` for an answering agent that was not tried.
+    static let skippedReason = "failing"
+
     public let log: EventLog
     public let runner: HookRunner
     private let reportLogFailure: @Sendable (Error) -> Void
     private let failures = FailureRun()
     /// The events whose hooks the daemon before this one ran to their end (`EndedEvents`).
     private let endedBefore: EndedEvents
+    /// The time of day, for when the answering agent was last tried. Tests replace it.
+    private let now: @Sendable () -> Date
 
     /// `reportLogFailure` is called for every record the log could not take. The default prints
     /// to stderr, which the LaunchAgent sends to its own file.
@@ -233,15 +248,20 @@ public final class Daemon: Sendable {
     /// from where the daemon before this one left it: launchd starts the daemon again whenever
     /// the extension restarts (an upgrade, a `start`) and at login, and a count that started over
     /// made the next `hooks_failing` say 3 in a row since a minute ago after 299 over 13 hours.
+    /// When the answering agent was last tried is not in the log: a daemon that starts tries it
+    /// first, whatever the run's count.
     public init(log: EventLog, runner: HookRunner,
-                reportLogFailure: @escaping @Sendable (Error) -> Void = Daemon.printLogFailure) {
+                reportLogFailure: @escaping @Sendable (Error) -> Void = Daemon.printLogFailure,
+                now: @escaping @Sendable () -> Date = { Date() }) {
         self.log = log
         self.runner = runner
         self.reportLogFailure = reportLogFailure
+        self.now = now
         endedBefore = EndedEvents(url: log.url)
         if let run = FailingHooks.read(url: log.url, minimum: 1) {
             failures.count = run.count
             failures.since = run.since
+            failures.fallbackAnswered = run.fallbackAnswered
         }
     }
 
@@ -325,58 +345,128 @@ public final class Daemon: Sendable {
             record(.noHooks(eventID: event.id))
             return
         }
+        let fallbacks = configuration.config.fallbackHooks.filter { $0.on == event.event }
         // One task per hook, so each answer goes out as soon as its hook is done. With several
         // hooks the first answer counts; the token is spent then, and later ones are refused.
         await withTaskGroup(of: Void.self) { group in
             for hook in hooks {
                 group.addTask {
-                    let results = await self.runner.run([hook], for: event, timeoutSeconds: configuration.timeoutSeconds,
-                                                        notes: configuration.config.agentNotes) { progress in
-                        switch progress {
-                        case .queued(let hookLine, let waiting):
-                            self.record(.hookQueued(eventID: event.id, hookLine: hookLine, waiting: waiting))
-                        case .started(let hookLine, let pid, let waited):
-                            self.record(.hookStarted(eventID: event.id, hookLine: hookLine, pid: pid, waited: waited))
-                        case .finished(let result):
-                            self.record(.hookFinished(eventID: event.id, result))
-                        }
-                    }
-                    for result in results { await self.deliver(result, for: event, send: send) }
+                    // Only the answering agent's hook has others to answer in its place.
+                    let others = hook.program?.instructions == nil ? [] : fallbacks
+                    await self.answer(event, with: hook, then: others, configuration, send: send)
                 }
             }
         }
     }
 
-    /// Logs what a hook that ran answered, and sends the answer.
-    private func deliver(_ result: HookResult, for event: HookEvent, send: AnswerSender) async {
+    /// Runs `hook` for the event, and when it fails by itself (`failed`: it exited with another
+    /// status, died of a signal or printed no answer) the first of `fallbacks`, the hooks of the
+    /// other connected agents, then the next when that one fails the same way. Each is logged with
+    /// a `hook_fallback` before it starts, and runs as any hook does: through the runner, with its
+    /// slot and its place in the queue, started only with its signature and with its agent's home
+    /// checked; its answer goes to the extension with the event's token as any answer.
+    ///
+    /// Never after a hook that was refused or whose agent's home changed, where the event waits for
+    /// its owner as before, nor after one that ran out of time, since the event is over. And only
+    /// while the runner would still start a hook that had to wait for the event (`startsInTime`).
+    ///
+    /// Once the answering agent has failed `FailingHooks.threshold` times in a row it is not tried
+    /// for every event: a new one goes straight to the fallback hooks, and the agent is tried
+    /// first again `retryAnswererAfter` after its last try, or as soon as another configuration is
+    /// loaded. One answer from it ends the run. An event with too little time left for another
+    /// agent is the answering one's alone, as it always was.
+    private func answer(_ event: HookEvent, with hook: Hook, then fallbacks: [Hook], _ configuration: DaemonConfiguration,
+                        send: @escaping AnswerSender) async {
+        var failedLine = hook.line
+        var reason = Self.skippedReason
+        let inTime = Self.startsInTime(event, timeoutSeconds: configuration.timeoutSeconds,
+                                       minimumStartBudget: runner.options.minimumStartBudget)
+        if fallbacks.isEmpty || !inTime || triesAnswerer(generation: configuration.generation) {
+            guard case .failed(let why) = await run(hook, for: event, configuration, send: send, fallback: false) else { return }
+            reason = why
+        }
+        for next in fallbacks {
+            guard Self.startsInTime(event, timeoutSeconds: configuration.timeoutSeconds,
+                                    minimumStartBudget: runner.options.minimumStartBudget) else { return }
+            record(.hookFallback(eventID: event.id, hookLine: failedLine, toHookLine: next.line, reason: reason))
+            guard case .failed(let why) = await run(next, for: event, configuration, send: send, fallback: true) else { return }
+            failedLine = next.line
+            reason = why
+        }
+    }
+
+    /// Whether a hook that takes another's place would still get to answer the event: as much of
+    /// its time is left as the runner asks of a hook that waited for a slot (`minimumStartBudget`,
+    /// or the whole timeout when that is shorter).
+    static func startsInTime(_ event: HookEvent, timeoutSeconds: Int, minimumStartBudget: TimeInterval,
+                             at date: Date = Date()) -> Bool {
+        event.deadline.timeIntervalSince(date) >= min(minimumStartBudget, TimeInterval(timeoutSeconds))
+    }
+
+    /// Runs one hook for the event, logs how it went and sends its answer. What came of it.
+    private func run(_ hook: Hook, for event: HookEvent, _ configuration: DaemonConfiguration, send: AnswerSender,
+                     fallback: Bool) async -> Delivery {
+        let results = await runner.run([hook], for: event, timeoutSeconds: configuration.timeoutSeconds,
+                                       notes: configuration.config.agentNotes) { progress in
+            switch progress {
+            case .queued(let hookLine, let waiting):
+                self.record(.hookQueued(eventID: event.id, hookLine: hookLine, waiting: waiting))
+            case .started(let hookLine, let pid, let waited):
+                self.record(.hookStarted(eventID: event.id, hookLine: hookLine, pid: pid, waited: waited))
+            case .finished(let result):
+                self.record(.hookFinished(eventID: event.id, result))
+            }
+        }
+        var delivery = Delivery.none
+        for result in results { delivery = await deliver(result, for: event, send: send, fallback: fallback) }
+        return delivery
+    }
+
+    /// What came of a hook's run, for whether another hook takes its place.
+    private enum Delivery {
+        /// It answered.
+        case answered
+        /// It gave no answer of its own making (`failed`); `reason` as its `hook_no_answer` has it.
+        case failed(reason: String)
+        /// Anything else: it did not run, ran out of time, or its agent's home changed.
+        case none
+    }
+
+    /// Logs what a hook that ran answered, and sends the answer. A hook that ran in the answering
+    /// agent's place (`fallback`) is marked so in its records, and neither its failure nor its
+    /// answer counts for the run of hooks failing in a row: that run is the answering agent's.
+    private func deliver(_ result: HookResult, for event: HookEvent, send: AnswerSender, fallback: Bool) async -> Delivery {
         switch result.answer {
         case nil:
-            return
+            return .none
         case .failure(let missing)?:
             var previous: String?
             if case .output(.unrecognized) = missing { previous = HookAnswer.previousLinePrefix(result.stdout) }
             let stdoutLine = Self.failedLine(result, missing)
             let now = Date()
             record(.hookNoAnswer(eventID: event.id, hookLine: result.hookLine, missing, previousPrefix: previous,
-                                 stdoutLine: stdoutLine), at: now)
-            if Self.failed(missing) { countFailure(missing.reason, stderr: result.stderr, stdoutLine: stdoutLine, at: now) }
+                                 stdoutLine: stdoutLine, fallback: fallback), at: now)
+            guard Self.failed(missing) else { return .none }
+            if !fallback { countFailure(missing.reason, stderr: result.stderr, stdoutLine: stdoutLine, at: now) }
+            return .failed(reason: missing.reason)
         case .success(let answer)?:
-            record(.hookAnswered(eventID: event.id, hookLine: result.hookLine, answer))
-            countAnswer()
+            record(.hookAnswered(eventID: event.id, hookLine: result.hookLine, answer, fallback: fallback))
+            if fallback { countFallbackAnswer() } else { countAnswer() }
             guard let request = Self.request(answer, for: event) else {
                 record(.answerRefused(eventID: event.id, hookLine: result.hookLine, reason: "invalid_event"))
-                return
+                return .answered
             }
             let reason: String
             do {
                 let reply = try await send(request)
-                guard reply.status != .done else { return }
+                guard reply.status != .done else { return .answered }
                 reason = reply.reason
             } catch {
                 reason = error is AnswerReplyTimeout ? "reply_timeout" : "unreachable"
                 daemonLine("the answer of hook line \(result.hookLine) for event \(event.id) was not taken: \(error)")
             }
             record(.answerRefused(eventID: event.id, hookLine: result.hookLine, reason: reason))
+            return .answered
         }
     }
 
@@ -429,7 +519,36 @@ public final class Daemon: Sendable {
         failures.count += 1
         guard Self.isMilestone(failures.count) else { return }
         record(.hooksFailing(count: failures.count, reason: reason, stderrLine: FailingHooks.lastLine(stderr) ?? "",
-                             stdoutLine: stdoutLine, since: failures.since ?? date))
+                             stdoutLine: stdoutLine, fallbackAnswered: failures.fallbackAnswered,
+                             since: failures.since ?? date))
+    }
+
+    /// Whether this event's answering agent is tried before the fallback hooks: always, until it
+    /// has failed `FailingHooks.threshold` times in a row; then only when its last try is
+    /// `retryAnswererAfter` old, and that try is this one. A clock that went back does not keep it
+    /// from being tried, and neither does a try under another configuration: its owner may have
+    /// picked another agent to answer, or mended this one, and the agent that failed would
+    /// otherwise go on standing in for the one just picked.
+    private func triesAnswerer(generation: UInt64) -> Bool {
+        failures.lock.lock()
+        defer { failures.lock.unlock() }
+        let time = now()
+        if failures.count >= FailingHooks.threshold, failures.triedGeneration == generation, let tried = failures.triedAt {
+            let since = time.timeIntervalSince(tried)
+            if since >= 0, since < Self.retryAnswererAfter { return false }
+        }
+        failures.triedAt = time
+        failures.triedGeneration = generation
+        return true
+    }
+
+    /// A hook that ran in the answering agent's place answered: counted for the run's next
+    /// `hooks_failing`, so that `blackice status` and the menu can say that the events are
+    /// answered while the agent fails.
+    private func countFallbackAnswer() {
+        failures.lock.lock()
+        defer { failures.lock.unlock() }
+        if failures.count > 0 { failures.fallbackAnswered += 1 }
     }
 
     /// A hook answered: the run of failures is over, and when it was long enough to be written,
@@ -440,6 +559,7 @@ public final class Daemon: Sendable {
         if failures.count >= 3 { record(.hooksRecovered(after: failures.count)) }
         failures.count = 0
         failures.since = nil
+        failures.fallbackAnswered = 0
     }
 
     /// The answer as the extension takes it: for the event's app and host, never anything from the
@@ -475,10 +595,18 @@ public final class Daemon: Sendable {
 }
 
 /// The hooks in a row that failed (`Daemon.failed`), with no answer between them. Kept in memory,
-/// and taken up from the end of the event log when the daemon starts.
+/// and taken up from the end of the event log when the daemon starts. Hooks that ran in the
+/// answering agent's place are not among them.
 private final class FailureRun: @unchecked Sendable {
     let lock = NSLock()
     var count = 0
     /// When the first of them ended.
     var since: Date?
+    /// How many events a hook answered in the answering agent's place since the run began.
+    var fallbackAnswered = 0
+    /// When the answering agent's hook was last tried for an event that has fallback hooks; nil
+    /// until this daemon tries it.
+    var triedAt: Date?
+    /// The generation of the configuration of that try.
+    var triedGeneration: UInt64?
 }

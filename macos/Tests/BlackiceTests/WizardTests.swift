@@ -723,7 +723,7 @@ struct ReportTests {
         let started = try ProviderConfiguration(generation: 4, mode: .ask, configText: text)
         #expect(status(started, file: text) == [
             "blackice is on in ask mode",
-            "  answers    Claude Code; also connected: fx",
+            "  answers    Claude Code; when it fails: fx",
             "  waiting    nothing",
             "  rules      none",
             "  timeout    10 s",
@@ -757,7 +757,7 @@ struct ReportTests {
         #expect(status(started, file: nil) == status(started, file: text))
         // The file was changed to what was switched: nothing to say of the switch, and the start loads the file.
         let nowFx = "mode = 'ask'\n" + fx + claude + "[agent]\nanswers = 'fx'\n"
-        #expect(status(toFx, file: nowFx)[1] == "  answers    fx; also connected: Claude Code")
+        #expect(status(toFx, file: nowFx)[1] == "  answers    fx; when it fails: Claude Code")
         #expect(status(toFx, file: nowFx).last == "  file       changed since the last start: blackice start loads it")
     }
 
@@ -917,7 +917,7 @@ struct ReportTests {
         let codex = "[[hook]]\non = 'connection'\nprogram = '/opt/codex'\napp = 'codex'\nteam = '2DC432GLL2'\ninstructions = 'codex'\n"
         let two = try ProviderConfiguration(generation: 2, mode: .ask, configText: "mode = 'ask'\n" + fx + codex + "[agent]\nanswers = 'codex'\n")
         #expect(CLI.modeChangedLines(two, daemonRunning: true) == ["✓ Now in ask mode, Codex answers"])
-        #expect(CLI.answeringLine(two.config) == "Codex; also connected: fx")
+        #expect(CLI.answeringLine(two.config) == "Codex; when it fails: fx")
         let you = try BlackiceConfig(text: "mode = 'ask'\n" + fx + codex + "[agent]\nanswers = 'you'\n")
         #expect(CLI.answeringLine(you) == "you, with blackice pending; connected: fx and Codex")
         #expect(CLI.answeringLine(try BlackiceConfig(text: "mode = 'ask'\n" + fx + codex)) == "fx and Codex, each with a hook")

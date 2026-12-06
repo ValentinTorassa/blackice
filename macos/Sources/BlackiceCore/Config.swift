@@ -4,7 +4,7 @@ import Foundation
 //
 // Accepted: comments, bare keys, "basic" and 'literal' strings on one line, decimal
 // integers, true/false, arrays of those (they may span lines), the [[allow]] and [[hook]]
-// tables, and one [agent] table (`answers` and `notes`; `notes` alone may be a multi-line string, """…""" or
+// tables, and one [agent] table (`answers`, `fallback` and `notes`; `notes` alone may be a multi-line string, """…""" or
 // '''…'''). Everything else in TOML is refused with a line number instead of being guessed
 // at: dotted or quoted keys, other [tables], inline tables, multi-line strings elsewhere,
 // a backslash at the end of a line, floats, dates, other number forms, unknown keys and
@@ -180,6 +180,10 @@ public struct BlackiceConfig: Equatable, Sendable {
     public let agentNotes: String?
     /// Who answers in ask mode (`answers` in [agent]). nil when unset: every hook runs.
     public let answers: Answerer?
+    /// Whether another connected agent answers an event when the one `answers` names fails by
+    /// itself (`fallback` in [agent], on by default; see `fallbackHooks`). `fallback = false` is
+    /// for an owner who wants no event to reach a second agent's provider.
+    public let fallback: Bool
 
     public init(data: Data) throws {
         guard !data.isEmpty else { throw ConfigError(line: nil, "the file is empty") }
@@ -196,7 +200,7 @@ public struct BlackiceConfig: Equatable, Sendable {
     public init(text: String) throws { try self.init(data: Data(text.utf8)) }
 
     private init(mode: Mode, timeoutSeconds: Int, appleServices: Bool, loopback: Bool, allow: [AllowRule], hooks: [Hook],
-                 agentNotes: String?, answers: Answerer?) {
+                 agentNotes: String?, answers: Answerer?, fallback: Bool) {
         self.mode = mode
         self.timeoutSeconds = timeoutSeconds
         self.appleServices = appleServices
@@ -205,6 +209,7 @@ public struct BlackiceConfig: Equatable, Sendable {
         self.hooks = hooks
         self.agentNotes = agentNotes
         self.answers = answers
+        self.fallback = fallback
     }
 
     /// The hooks the daemon runs: every one with no `answers`; otherwise each hook that is no
@@ -215,6 +220,22 @@ public struct BlackiceConfig: Equatable, Sendable {
         return hooks.filter { hook in
             guard let instructions = hook.program?.instructions else { return true }
             return answers == .agent(instructions)
+        }
+    }
+
+    /// The hooks that answer an event in place of the answering agent's when that one fails by
+    /// itself (it exits with another status, dies of a signal or prints no answer): the hooks of
+    /// the other connected agents, in the order of the file, each tried only when the one before
+    /// it failed the same way (`Daemon`). On 20 and 29 November 2026 one agent's hook failed in
+    /// 200 ms for every event while two other agents were connected, and 168 of 183 and 169 of
+    /// 188 events waited out their timeout. None unless `answers` names an agent: with
+    /// `answers = "you"` people answer, and with no `answers` every hook runs already. None with
+    /// `fallback = false`.
+    public var fallbackHooks: [Hook] {
+        guard fallback, case .agent(let answerer)? = answers else { return [] }
+        return hooks.filter { hook in
+            guard let instructions = hook.program?.instructions else { return false }
+            return instructions != answerer
         }
     }
 
@@ -266,6 +287,7 @@ public struct BlackiceConfig: Equatable, Sendable {
         return "mode \(mode.rawValue), timeout \(timeoutSeconds) s, \(rules), \(hookCount)"
             + (appleServices ? "" : ", apple_services off") + (loopback ? "" : ", loopback off")
             + (agentNotes == nil ? "" : ", notes for the agent") + (answers.map { ", \($0.title) answers" } ?? "")
+            + (fallback ? "" : ", fallback off")
     }
 }
 
@@ -320,9 +342,11 @@ extension BlackiceConfig {
             }
             answers = answerer
         }
+        let fallback = try agentTables.first?.entries["fallback"].map { try $0.bool("fallback") } ?? true
         return BlackiceConfig(mode: mode, timeoutSeconds: timeout, appleServices: appleServices, loopback: loopback,
                                allow: try allowTables.map(allowRule), hooks: hooks,
-                               agentNotes: try agentTables.first?.entries["notes"].flatMap(notes), answers: answers)
+                               agentNotes: try agentTables.first?.entries["notes"].flatMap(notes), answers: answers,
+                               fallback: fallback)
     }
 
     /// `text` with `answers = "NAME"` in its [agent] table: the line replaced when it is there,
@@ -703,7 +727,7 @@ private enum TableKind: String {
         case .root: return ["mode", "timeout_seconds", "apple_services", "loopback"]
         case .allow: return ["app", "team", "cdhash", "hosts"]
         case .hook: return ["on", "run", "program", "args", "env", "app", "team", "stdin", "instructions"]
-        case .agent: return ["notes", "answers"]
+        case .agent: return ["notes", "answers", "fallback"]
         }
     }
 

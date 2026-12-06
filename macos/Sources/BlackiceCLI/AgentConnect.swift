@@ -1183,6 +1183,14 @@ extension CLI {
             done("answers = \"\(name)\"" + (others.first.map {
                 "; \(listed(others)) \(others.count == 1 ? "stays" : "stay") connected: blackice mode ask --agent \($0)"
             } ?? ""))
+            // Said where a second agent is connected: with `fallback` on, as it is unless the
+            // file says otherwise, an event this agent fails on goes to the next one, and so to
+            // that agent's provider.
+            let fallbacks = (try? BlackiceConfig(text: updated))?.fallbackHooks.compactMap { $0.program?.instructions?.rawValue } ?? []
+            if !fallbacks.isEmpty {
+                say("When \(name) fails, \(fallbacks.joined(separator: ", then ")) \(fallbacks.count == 1 ? "answers" : "answer") " +
+                    "in its place; fallback = false under [agent] turns that off.")
+            }
         }
         if raisedTimeout { done("timeout_seconds = \(timeout), time for \(name) to answer") }
         let saved = save(updated, over: text, at: path, shown: shown, stdout: stdout, stderr: stderr)

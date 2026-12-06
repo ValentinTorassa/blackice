@@ -40,7 +40,9 @@ can allow the extension. [`docs/install.md`](docs/install.md) has the rest, unin
 ## Agents
 
 `blackice agent connect NAME` sets an agent up to answer in ask mode: a home and sign-in of its own, one test on a
-sample connection, a rule that lets it reach its model, and its hook. Its tools can only read.
+sample connection, a rule that lets it reach its model, and its hook. Its tools can only read. One agent answers at a
+time. When it fails by itself, the next connected agent answers that connection; `fallback = false` under `[agent]`
+turns that off.
 
 - `fx`: [fx](https://github.com/vercel-labs/fx) ([`integrations/fx/`](integrations/fx/))
 - `claude-code`: [Claude Code](https://code.claude.com) ([`integrations/claude-code/`](integrations/claude-code/))

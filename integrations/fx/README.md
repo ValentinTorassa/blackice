@@ -101,7 +101,8 @@ its deadline and is denied. The event log says `hook_answer` or `hook_no_answer`
 unrecognized line it keeps only the first 24 characters.
 
 When fx cannot reach its model, it exits with status 1 and prints nothing on stdout. On 4 November 2026 that
-happened with AI Gateway: `HTTP 502 · insufficient_funds`, since the team had no credits left.
+happened with AI Gateway: `HTTP 502 · insufficient_funds`, since the team had no credits left. With another agent
+connected, that one answers in its place (`fallback` under `[agent]`).
 
 ## Permissions
 

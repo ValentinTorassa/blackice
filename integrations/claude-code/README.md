@@ -149,7 +149,8 @@ runs show the instructions can work, not that they always will.
 - **Claude Code upgrades.** `--restricted`, `--safe-mode` and `--permission-prompts` are recent flags. An upgrade
   that renames or changes one changes what the hook allows. Run the eval again after upgrading.
 - **Usage limits.** A subscription that hits its limit answers with an error, and every connection is denied at
-  its deadline until the limit resets.
+  its deadline until the limit resets. With another agent connected, that one answers in its place (`fallback`
+  under `[agent]`).
 - **The model.** `haiku` follows the latest Haiku. Pinning a full model name (`--model claude-haiku-5-5`) makes
   runs comparable over time, and lags behind.
 - **Several at once.** The daemon runs up to 4 hooks at once, so up to 4 Claude Code processes share one sign-in.
