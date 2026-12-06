@@ -355,9 +355,11 @@ public final class Daemon: Sendable {
         case .failure(let missing)?:
             var previous: String?
             if case .output(.unrecognized) = missing { previous = HookAnswer.previousLinePrefix(result.stdout) }
+            let stdoutLine = Self.failedLine(result, missing)
             let now = Date()
-            record(.hookNoAnswer(eventID: event.id, hookLine: result.hookLine, missing, previousPrefix: previous), at: now)
-            if Self.failed(missing) { countFailure(missing.reason, stderr: result.stderr, at: now) }
+            record(.hookNoAnswer(eventID: event.id, hookLine: result.hookLine, missing, previousPrefix: previous,
+                                 stdoutLine: stdoutLine), at: now)
+            if Self.failed(missing) { countFailure(missing.reason, stderr: result.stderr, stdoutLine: stdoutLine, at: now) }
         case .success(let answer)?:
             record(.hookAnswered(eventID: event.id, hookLine: result.hookLine, answer))
             countAnswer()
@@ -390,6 +392,18 @@ public final class Daemon: Sendable {
         }
     }
 
+    /// The start of the last line on stdout of a hook that exited with another status than 0 or
+    /// died of a signal, for its `hook_no_answer` record; nil for any other reason, whose last
+    /// line is model output or says nothing about a failure. Some programs write their error to
+    /// stdout and nothing to stderr: without this the log, `blackice status` and the menu could
+    /// only say "it exited with status 1".
+    static func failedLine(_ result: HookResult, _ missing: HookResult.NoAnswer) -> String? {
+        switch missing {
+        case .exitStatus, .signaled: return HookAnswer.failedLinePrefix(result.stdout, truncated: result.stdoutTruncated)
+        case .deadline, .output, .unsafeHome: return nil
+        }
+    }
+
     /// The counts at which `hooks_failing` is written: 3, 10, 30, 100, 300, 1000 and so on, often
     /// at first and ever less after, so that an agent that stays broken does not fill the log.
     static func isMilestone(_ count: Int) -> Bool {
@@ -404,16 +418,18 @@ public final class Daemon: Sendable {
     /// latest reason and the last line its hook wrote to stderr go in a record of their own, which
     /// `blackice status` and the menu show. That line is taken as `FailingHooks` takes it from the
     /// hook's own record (`FailingHooks.lastLine`), so that both say the same: an agent says why
-    /// it failed last, after a banner or its progress, often in color. Nothing stops the hooks;
-    /// the next event runs them as always.
-    private func countFailure(_ reason: String, stderr: String, at date: Date) {
+    /// it failed last, after a banner or its progress, often in color. `stdoutLine`, the start of
+    /// its last line on stdout when it exited with another status or died of a signal, goes with
+    /// it, for a program that says there why it failed. Nothing stops the hooks; the next event
+    /// runs them as always.
+    private func countFailure(_ reason: String, stderr: String, stdoutLine: String?, at date: Date) {
         failures.lock.lock()
         defer { failures.lock.unlock() }
         if failures.count == 0 { failures.since = date }
         failures.count += 1
         guard Self.isMilestone(failures.count) else { return }
         record(.hooksFailing(count: failures.count, reason: reason, stderrLine: FailingHooks.lastLine(stderr) ?? "",
-                             since: failures.since ?? date))
+                             stdoutLine: stdoutLine, since: failures.since ?? date))
     }
 
     /// A hook answered: the run of failures is over, and when it was long enough to be written,

@@ -15,9 +15,11 @@ import Foundation
 // record goes to a new file there, opened with the same checks. Up to 1.0.7 the records went on
 // into the file that was gone, and nothing said so.
 //
-// The event token is never written to the log, and neither is a hook's stdout: an answer is
-// logged as what it means, and a line that is not one only as a short printable prefix, with
-// the start of the line before it. There is no rotation yet.
+// The event token is never written to the log, and neither is a hook's stdout, but for the start
+// of one line: an answer is logged as what it means, a last line that is not one only as a short
+// printable prefix, with the start of the line before it, and the last line of a hook that failed
+// by itself (another exit status, a signal) as a longer one, since a program may say why it
+// failed there (`HookAnswer.failedLinePrefix`). There is no rotation yet.
 
 public enum Verdict: String, Codable, Sendable {
     case approved
@@ -46,8 +48,11 @@ public enum LogRecord: Sendable {
     /// A hook that ran answered on its stdout; the daemon sends the answer to the extension.
     case hookAnswered(eventID: String, hookLine: Int, HookAnswer)
     /// A hook that ran gave no answer. An unrecognized line is logged only as a short prefix, and
-    /// the line before it, when there is one, as another (`previousPrefix`).
-    case hookNoAnswer(eventID: String, hookLine: Int, HookResult.NoAnswer, previousPrefix: String? = nil)
+    /// the line before it, when there is one, as another (`previousPrefix`). `stdoutLine` is the
+    /// start of the last line a hook wrote to stdout before it exited with another status or died
+    /// of a signal (`HookAnswer.failedLinePrefix`); it is written for those two reasons only.
+    case hookNoAnswer(eventID: String, hookLine: Int, HookResult.NoAnswer, previousPrefix: String? = nil,
+                      stdoutLine: String? = nil)
     /// The extension did not take a hook's answer: `reason` is its short code (token_spent when
     /// another hook answered first, token_expired, ...), "reply_timeout" when it did not reply in
     /// time, or "unreachable".
@@ -57,9 +62,11 @@ public enum LogRecord: Sendable {
     /// `count` hooks in a row ended with no answer of their own making (`Daemon.failed`), with no
     /// answer between them; written at 3, 10, 30, 100, 300, 1000 and so on. `reason` is the last
     /// one's, `stderrLine` the last line it wrote to stderr with something on it, escape sequences
-    /// out (`FailingHooks.lastLine`), and `since` is when the first of them ended, also before the
-    /// daemon last started. `blackice status` and the menu read it.
-    case hooksFailing(count: Int, reason: String, stderrLine: String, since: Date)
+    /// out (`FailingHooks.lastLine`), `stdoutLine` the start of its last line on stdout when it
+    /// exited with another status or died of a signal (as in its `hook_no_answer`), written only
+    /// when there is one, and `since` is when the first of them ended, also before the daemon last
+    /// started. `blackice status` and the menu read it.
+    case hooksFailing(count: Int, reason: String, stderrLine: String, stdoutLine: String? = nil, since: Date)
     /// A hook answered after `after` hooks in a row had failed, 3 or more.
     case hooksRecovered(after: Int)
 }
@@ -269,14 +276,19 @@ public final class EventLog: @unchecked Sendable {
             case .deny:
                 fields["answer"] = .string("deny")
             }
-        case .hookNoAnswer(let eventID, let hookLine, let missing, let previousPrefix):
+        case .hookNoAnswer(let eventID, let hookLine, let missing, let previousPrefix, let stdoutLine):
             fields["type"] = .string("hook_no_answer")
             fields["event"] = .string(eventID)
             fields["hook_line"] = .int(hookLine)
             fields["reason"] = .string(missing.reason)
+            let failedLine = stdoutLine.flatMap { $0.isEmpty ? nil : Field.string($0) }
             switch missing {
-            case .exitStatus(let status): fields["status"] = .int(Int(status))
-            case .signaled(let signal): fields["signal"] = .int(Int(signal))
+            case .exitStatus(let status):
+                fields["status"] = .int(Int(status))
+                fields["stdout_line"] = failedLine
+            case .signaled(let signal):
+                fields["signal"] = .int(Int(signal))
+                fields["stdout_line"] = failedLine
             case .output(.unrecognized(let prefix)):
                 fields["line_prefix"] = .string(prefix)
                 fields["previous_prefix"] = previousPrefix.map(Field.string)
@@ -292,11 +304,12 @@ public final class EventLog: @unchecked Sendable {
             fields["type"] = .string("verdict")
             fields["event"] = .string(eventID)
             fields["verdict"] = .string(verdict.rawValue)
-        case .hooksFailing(let count, let reason, let stderrLine, let since):
+        case .hooksFailing(let count, let reason, let stderrLine, let stdoutLine, let since):
             fields["type"] = .string("hooks_failing")
             fields["count"] = .int(count)
             fields["reason"] = .string(reason)
             fields["stderr_line"] = .string(stderrLine)
+            fields["stdout_line"] = stdoutLine.flatMap { $0.isEmpty ? nil : Field.string($0) }
             fields["since"] = .string(timestamp(since))
         case .hooksRecovered(let after):
             fields["type"] = .string("hooks_recovered")
