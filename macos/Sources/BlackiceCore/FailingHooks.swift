@@ -38,9 +38,11 @@ public struct FailingHooks: Equatable, Sendable {
     public let since: Date?
     /// When the latest of them gave no answer; nil when the log does not say.
     public let last: Date?
-    /// The last line the latest of them wrote to stderr, else why it gave no answer, with escape
-    /// sequences taken out. Otherwise as the hook wrote it: it is shown only once made safe for
-    /// the terminal or the menu. nil when the log does not say.
+    /// The last line the latest of them wrote to stderr, else the start of its last line on stdout
+    /// when it exited with another status or died of a signal (`stdout_line`, since some programs
+    /// say there why they failed), else why it gave no answer, with escape sequences taken out.
+    /// Otherwise as the hook wrote it: it is shown only once made safe for the terminal or the
+    /// menu. nil when the log does not say.
     public let reason: String?
 
     public init(count: Int, atLeast: Bool = false, since: Date? = nil, last: Date? = nil, reason: String? = nil) {
@@ -92,7 +94,8 @@ public struct FailingHooks: Equatable, Sendable {
     /// A run is the `hook_no_answer` records since the last `hook_answer` or `hooks_recovered`,
     /// leaving out those of a neutral reason. The daemon of 1.0.8 also writes `hooks_failing`, with
     /// its own count of the run, the time the run began and the last line the hook wrote to
-    /// stderr. Neither replaces the other, since either can fall short: the stretch is only the
+    /// stderr, with the start of its last line on stdout when it exited with another status or
+    /// died of a signal. Neither replaces the other, since either can fall short: the stretch is only the
     /// end of the log, and the daemon keeps its count in memory, so one that started again (the
     /// extension restarted, an upgrade, a logout) knows only what the end of the log showed it
     /// then. The run is the longest either says, a record's count with the hooks with no answer
@@ -140,9 +143,11 @@ public struct FailingHooks: Equatable, Sendable {
                 if counted >= count { whole = true }
                 since = earliest(since, (object["since"] as? String).flatMap(FailingHooks.date))
                 last = Self.time(object) ?? last
-                // It follows the `hook_no_answer` it counted: its stderr line, else the reason
-                // taken from that record, which has the status, else its own reason in words.
-                reason = (object["stderr_line"] as? String).flatMap(lastLine) ?? reason
+                // It follows the `hook_no_answer` it counted: its stderr line, else its line on
+                // stdout, else the reason taken from that record, which has the status, else its
+                // own reason in words.
+                reason = (object["stderr_line"] as? String).flatMap(lastLine)
+                    ?? (object["stdout_line"] as? String).flatMap(lastLine) ?? reason
                     ?? (object["reason"] as? String).flatMap(lastLine).map { describe($0) }
             case "hook_no_answer":
                 guard let why = object["reason"] as? String, !neutralReasons.contains(why) else { return }
@@ -151,6 +156,7 @@ public struct FailingHooks: Equatable, Sendable {
                 since = earliest(since, time)
                 last = time ?? last
                 reason = hookKey(object).flatMap { errors.removeValue(forKey: $0) }
+                    ?? (object["stdout_line"] as? String).flatMap(lastLine)
                     ?? describe(why, status: object["status"] as? Int, signal: object["signal"] as? Int)
             default:
                 return
