@@ -13,7 +13,8 @@ private let generalPurpose = [
     "com.apple.ssh", "com.apple.scp", "com.apple.sftp", "com.apple.ssh-keyscan", "com.apple.nc", "com.apple.git",
     "com.apple.osascript", "com.apple.jsc", "com.apple.swift-frontend", "com.apple.dt.xcode_select.tool-shim-public",
     "com.apple.rsync", "com.apple.openssl", "com.apple.tftp", "com.apple.smbutil", "com.apple.automatorCLI",
-    "com.apple.shortcuts.ShortcutsCommandLine", "com.apple.Terminal", "com.tcltk.tclsh",
+    "com.apple.shortcuts.ShortcutsCommandLine", "com.apple.WorkflowKit.BackgroundShortcutRunner",
+    "com.apple.Terminal", "com.tcltk.tclsh",
     "com.apple.Safari", "com.apple.WebKit.Networking", "com.apple.WebKit.WebContent", "com.apple.nsurlsessiond",
     // Resolves names for every app; its own port-53 flows have a separate exemption.
     "com.apple.mDNSResponder",
@@ -23,10 +24,17 @@ private let generalPurpose = [
 /// the table: those need a rule.
 private let thirdPartyAccounts = ["com.apple.accountsd", "com.apple.accountsd.accountsd"]
 
-/// Apple's own domains. Only the certificate services may list others.
+/// Apple's own domains, its top-level domain `apple` among them. Only the certificate services
+/// may list others, and the two services below their relays.
 private let appleDomains = ["apple.com", "icloud.com", "icloud-content.com", "apple-cloudkit.com", "cdn-apple.com",
-                            "mzstatic.com", "aaplimg.com", "apple-dns.net", "ls4-apple.com.akadns.net"]
+                            "mzstatic.com", "aaplimg.com", "apple-dns.net", "ls4-apple.com.akadns.net", "apple"]
 private let certificateServices: Set = ["com.apple.trustd", "com.apple.ocspd"]
+/// The relays of Safe Browsing and Private Cloud Compute, on the domains of the companies that
+/// run them: each service's own, as whole hosts, and nobody else's.
+private let relays: [String: Set<String>] = [
+    "com.apple.Safari.SafeBrowsing": ["ohttp-relay1.fastly-edge.com", "apple-relay.cloudflare.com"],
+    "com.apple.privatecloudcomputed": ["apple-relay.fastly-edge.com", "apple-relay.cloudflare.com"],
+]
 
 struct AppleServicesTableTests {
     @Test func entriesAreWellFormed() {
@@ -52,10 +60,10 @@ struct AppleServicesTableTests {
         }
         let ids = AppleServices.entries.map(\.signingID)
         #expect(!ids.contains { $0.lowercased().contains("curl") })
-        // No WebKit process; of Safari, only its Safe Browsing service, to its one host.
+        // No WebKit process; of Safari, only its Safe Browsing service, to its own hosts.
         #expect(!ids.contains { $0.lowercased().hasPrefix("com.apple.webkit") })
         #expect(ids.filter { $0.lowercased().hasPrefix("com.apple.safari") } == ["com.apple.Safari.SafeBrowsing"])
-        #expect(AppleServices.table["com.apple.Safari.SafeBrowsing"]?.map(\.source) == ["websitereview.corp.apple.com"])
+        #expect(AppleServices.table["com.apple.Safari.SafeBrowsing"]?.contains { $0.wildcard } == false)
     }
 
     /// dataaccessd and the contacts sync also sync accounts of other providers, which need a rule;
@@ -70,18 +78,23 @@ struct AppleServicesTableTests {
         }
     }
 
-    @Test func hostsStayOnApplesDomainsExceptForCertificateChecks() {
+    @Test func hostsStayOnApplesDomainsExceptForCertificateChecksAndRelays() {
+        var relaysListed: [String: Set<String>] = [:]
         for (id, patterns) in AppleServices.table {
             for pattern in patterns {
                 let host = pattern.wildcard ? String(pattern.suffix.dropFirst()) : pattern.suffix
                 let apple = appleDomains.contains { host == $0 || host.hasSuffix("." + $0) }
                 if certificateServices.contains(id) {
                     #expect(apple || AppleServices.certificateHosts.contains(pattern.source), "\(id): \(pattern.source)")
-                } else {
-                    #expect(apple, "\(id) may reach \(pattern.source), outside Apple's domains")
+                } else if !apple {
+                    // A relay: a whole host, one of that service's.
+                    #expect(!pattern.wildcard && relays[id]?.contains(pattern.source) == true,
+                            "\(id) may reach \(pattern.source), outside Apple's domains")
+                    relaysListed[id, default: []].insert(pattern.source)
                 }
             }
         }
+        #expect(relaysListed == relays)
     }
 
     @Test func onlyApplePlatformCodeMatches() {
@@ -130,40 +143,24 @@ struct AppleServicesTableTests {
     /// Seen in ask mode on the Mac on 3 and 4 November 2026, reaching only Apple's domains.
     @Test func servicesSeenOnTheThirdAndFourthOfNovember() {
         let seen: [(String, [String])] = [
-            ("com.apple.cloudtelemetryd", ["gateway.icloud.com"]),
-            ("com.apple.ap.adprivacyd", ["bag.itunes.apple.com", "partiality.itunes.apple.com"]),
-            ("com.apple.transparencyd", ["kt-prod.ess.apple.com"]),
-            ("com.apple.rtcreportingd", ["pancake.apple.com"]),
-            ("com.apple.amsaccountsd", ["bag.itunes.apple.com"]),
             ("com.apple.amsondevicestoraged", ["bag.itunes.apple.com"]),
-            ("com.apple.itunescloudd", ["bag.itunes.apple.com"]),
-            ("com.apple.jetpackassetd", ["bag.itunes.apple.com"]),
-            ("com.apple.photoanalysisd", ["bag.itunes.apple.com"]),
             ("com.apple.managedappdistributionagent", ["bag.itunes.apple.com"]),
-            ("com.apple.AMPLibraryAgent", ["init.itunes.apple.com", "bag.itunes.apple.com"]),
             ("com.apple.AMPArtworkAgent", ["init.itunes.apple.com", "bag.itunes.apple.com"]),
             ("com.apple.iCloudHelper", ["setup.icloud.com", "p404-quota.icloud.com"]),
             ("com.apple.appleaccountd", ["setup.icloud.com"]),
             ("com.apple.FeatureAccessAgent", ["p404-quota.icloud.com"]),
             ("com.apple.icloud.searchpartyuseragent", ["gateway.icloud.com", "p404-fmipmobile.icloud.com"]),
-            ("com.apple.findmy.findmylocateagent", ["gateway.icloud.com"]),
             ("com.apple.findmy", ["p404-fmipmobile.icloud.com"]),
             ("com.apple.parsecd", ["api.smoot.apple.com"]),
             ("com.apple.parsec-fbf", ["swallow.apple.com"]),
-            ("com.apple.assistantd", ["api2.smoot.apple.com"]),
-            ("com.apple.privatecloudcomputed", ["gateway-oblivious.apple.com"]),
             ("com.apple.AssetCacheLocatorService", ["lcdn-locator.apple.com"]),
             ("com.apple.SubmitDiagInfo", ["radarsubmissions.apple.com"]),
             ("com.apple.sbd", ["p404-escrowproxy.icloud.com"]),
             ("com.apple.CallHistorySyncHelper", ["init.ess.apple.com"]),
             ("com.apple.studentd", ["www.apple.com"]),
             ("com.apple.swcd", ["app-site-association.cdn-apple.com"]),
-            ("com.apple.ap.promotedcontentd", ["device-config.pcms.apple.com"]),
-            ("com.apple.helpd", ["cds.apple.com"]),
             ("com.apple.wallpaper.extension.aerials", ["configuration.apple.com", "sylvan.apple.com"]),
             ("com.apple.Spotlight-Settings.extension", ["stocks-data-service.apple.com"]),
-            ("com.apple.systempreferences.AppleIDSettings", ["gsa.apple.com"]),
-            ("com.apple.Safari.SafeBrowsing", ["websitereview.corp.apple.com"]),
         ]
         for (id, hosts) in seen {
             let service = SigningIdentity(signingID: id, teamID: nil)
@@ -184,12 +181,143 @@ struct AppleServicesTableTests {
                 #expect(exact == Set(hosts) && AppleServices.table[id]?.count == hosts.count, "\(id)")
             }
         }
-        // Private Cloud Compute also reached a relay on a domain that is not Apple's; it is asked about.
-        let pcc = SigningIdentity(signingID: "com.apple.privatecloudcomputed", teamID: nil)
-        #expect(!AppleServices.allows(pcc, host: "apple-relay.fastly-edge.com"))
-        // Siri and the suggestion services reach their one host, not Apple's web.
+        // Siri and the suggestion services reach their own hosts, not Apple's web.
         for id in ["com.apple.assistantd", "com.apple.parsecd", "com.apple.Safari.SafeBrowsing", "com.apple.swcd"] {
             #expect(!AppleServices.allows(SigningIdentity(signingID: id, teamID: nil), host: "www.apple.com"), "\(id)")
+        }
+    }
+
+    /// Asked about on the Mac from 12 November to 6 December 2026, each reaching only Apple's
+    /// domains: 43 services that were not in the table, and hosts that 18 entries did not list.
+    /// Each line is a service, hosts it was seen at, and its whole entry: the hosts seen, or the
+    /// domain where a host carries a number that differs between accounts or regions.
+    @Test func servicesSeenFromTheTwelfthOfNovemberToTheSixthOfDecember() {
+        let seen: [(String, [String], [String])] = [
+            ("com.apple.AppStore", ["amp-api.apps.apple.com", "search.itunes.apple.com", "is1-ssl.mzstatic.com", "xp.apple.com"],
+             ["*.apple.com", "*.mzstatic.com"]),
+            ("com.apple.AuthenticationServicesCore.AuthenticationServicesAgent", ["configuration.apple.com"], ["configuration.apple.com"]),
+            ("com.apple.LookupViewService", ["lookup-api.apple.com"], ["lookup-api.apple.com"]),
+            ("com.apple.MobileSoftwareUpdate.UpdateBrainService", ["gs.apple.com", "xp.apple.com"], ["gs.apple.com", "xp.apple.com"]),
+            ("com.apple.Music", ["p37-buy.itunes.apple.com", "upp.itunes.apple.com", "amp-api-edge.music.apple.com", "s.mzstatic.com",
+                                 "mask-api.icloud.com"],
+             ["*.itunes.apple.com", "*.music.apple.com", "*.mzstatic.com", "mask-api.icloud.com"]),
+            ("com.apple.Screen-Time-Settings.extension", ["itunes.apple.com", "is1-ssl.mzstatic.com"], ["itunes.apple.com", "*.mzstatic.com"]),
+            ("com.apple.Software-Update-Settings.extension", ["xp.apple.com"], ["xp.apple.com"]),
+            ("com.apple.SoftwareUpdateNotificationManager", ["xp.apple.com"], ["xp.apple.com"]),
+            ("com.apple.StocksKitService", ["bag.itunes.apple.com", "fpinit.itunes.apple.com", "stocks-data-service.apple.com"],
+             ["bag.itunes.apple.com", "fpinit.itunes.apple.com", "stocks-data-service.apple.com"]),
+            ("com.apple.ValidUpdater", ["valid.apple.com"], ["valid.apple.com"]),
+            ("com.apple.appstorecomponentsd",
+             ["amp-api-edge.apps.apple.com", "amp-api-search-edge.apps.apple.com", "amp-api.apps.apple.com", "bag.itunes.apple.com",
+              "configuration.apple.com", "fpinit.itunes.apple.com"],
+             ["amp-api-edge.apps.apple.com", "amp-api-search-edge.apps.apple.com", "amp-api.apps.apple.com", "bag.itunes.apple.com",
+              "configuration.apple.com", "fpinit.itunes.apple.com"]),
+            ("com.apple.askpermissiond", ["bag.itunes.apple.com"], ["bag.itunes.apple.com"]),
+            ("com.apple.betaenrollmentagent", ["bpapi.apple.com"], ["bpapi.apple.com"]),
+            ("com.apple.campo", ["amp-api.apps.apple.com", "bag.itunes.apple.com"], ["amp-api.apps.apple.com", "bag.itunes.apple.com"]),
+            ("com.apple.cloudphotod", ["configuration.apple.com"], ["configuration.apple.com"]),
+            ("com.apple.devicecheckd", ["register.appattest.apple.com"], ["register.appattest.apple.com"]),
+            ("com.apple.familycircled", ["setup.icloud.com"], ["setup.icloud.com"]),
+            ("com.apple.fpassetmanagerd", ["fp-assets.cdn-apple.com", "silverbullet-external.itunes.apple.com"],
+             ["fp-assets.cdn-apple.com", "silverbullet-external.itunes.apple.com"]),
+            ("com.apple.gamed", ["bag.itunes.apple.com", "friend.gc.apple.com", "init.gc.apple.com", "profile.gc.apple.com",
+                                 "static.gc.apple.com"], ["bag.itunes.apple.com", "*.gc.apple.com"]),
+            ("com.apple.homed", ["configuration.apple.com"], ["configuration.apple.com"]),
+            ("com.apple.iCloudNotificationAgent", ["p404-acsegateway.icloud.com", "setup.icloud.com"], ["*.icloud.com"]),
+            ("com.apple.icloud.findmydeviced", ["p404-fmip.icloud.com"], ["*.icloud.com"]),
+            ("com.apple.icloudwebd", ["setup.icloud.com"], ["setup.icloud.com"]),
+            ("com.apple.installandsetup.systemmigrationd", ["swscan.apple.com"], ["swscan.apple.com"]),
+            ("com.apple.knowledge-agent", ["configuration.apple.com"], ["configuration.apple.com"]),
+            ("com.apple.managedappdistributiond", ["bag.itunes.apple.com"], ["bag.itunes.apple.com"]),
+            ("com.apple.mediastream.mstreamd", ["p116-sharedstreams.icloud.com"], ["*.icloud.com"]),
+            ("com.apple.mobile.NRDUpdated", ["xp.apple.com"], ["xp.apple.com"]),
+            ("com.apple.mobile.softwareupdated", ["xp.apple.com"], ["xp.apple.com"]),
+            ("com.apple.mobileactivationd", ["humb.apple.com"], ["humb.apple.com"]),
+            ("com.apple.ndoagent", ["cdsassets.apple.com", "sse-ws-p189.apple.com"], ["cdsassets.apple.com", "sse-ws-p189.apple.com"]),
+            ("com.apple.passd", ["smp-device-content.apple.com"], ["smp-device-content.apple.com"]),
+            ("com.apple.remindd", ["configuration.apple.com"], ["configuration.apple.com"]),
+            ("com.apple.sharingd", ["aidc.apple.com"], ["aidc.apple.com"]),
+            ("com.apple.shazameventsd", ["bag.itunes.apple.com", "gateway-oblivious.apple.com", "shazam-events.cdn-apple.com"],
+             ["bag.itunes.apple.com", "gateway-oblivious.apple.com", "shazam-events.cdn-apple.com"]),
+            ("com.apple.siriknowledged", ["p404-fmipmobile.icloud.com"], ["*.icloud.com"]),
+            ("com.apple.stocks", ["bag.itunes.apple.com", "gateway.icloud.com"], ["bag.itunes.apple.com", "gateway.icloud.com"]),
+            ("com.apple.storekitagent", ["bag.itunes.apple.com", "sandbox.itunes.apple.com"],
+             ["bag.itunes.apple.com", "sandbox.itunes.apple.com"]),
+            ("com.apple.swtransparencyd", ["kttcc-prod.ess.apple.com"], ["kttcc-prod.ess.apple.com"]),
+            ("com.apple.translationd", ["sequoia.cdn-apple.com"], ["sequoia.cdn-apple.com"]),
+            ("com.apple.unilog.SafariSearchUploadWorker", ["chickadee.smoot.apple.com"], ["chickadee.smoot.apple.com"]),
+            ("com.apple.weatherd", ["tether.edge.apple", "weather-edge.apple.com"], ["tether.edge.apple", "weather-edge.apple.com"]),
+            ("com.apple.webprivacyd", ["wps.apple.com"], ["wps.apple.com"]),
+            // Entries of November that December widened.
+            ("com.apple.AMPLibraryAgent",
+             ["init.itunes.apple.com", "bag.itunes.apple.com", "fpinit.itunes.apple.com", "musicstatus.itunes.apple.com",
+              "p37-buy.itunes.apple.com", "pd.itunes.apple.com", "s.mzstatic.com"], ["*.itunes.apple.com", "s.mzstatic.com"]),
+            ("com.apple.Safari.SafeBrowsing",
+             ["websitereview.corp.apple.com", "configuration.apple.com", "mask.icloud.com", "token.safebrowsing.apple",
+              "proxy.safebrowsing.apple", "ohttp-relay1.fastly-edge.com", "apple-relay.cloudflare.com"],
+             ["websitereview.corp.apple.com", "configuration.apple.com", "mask.icloud.com", "token.safebrowsing.apple",
+              "proxy.safebrowsing.apple", "ohttp-relay1.fastly-edge.com", "apple-relay.cloudflare.com"]),
+            ("com.apple.amsaccountsd",
+             ["bag.itunes.apple.com", "amp-account.itunes.apple.com", "fpinit.itunes.apple.com", "ts.itunes.apple.com",
+              "s.mzstatic.com", "xp.apple.com"],
+             ["bag.itunes.apple.com", "amp-account.itunes.apple.com", "fpinit.itunes.apple.com", "ts.itunes.apple.com",
+              "s.mzstatic.com", "xp.apple.com"]),
+            ("com.apple.ap.adprivacyd", ["bag.itunes.apple.com", "partiality.itunes.apple.com", "cf.iadsdk.apple.com"],
+             ["bag.itunes.apple.com", "partiality.itunes.apple.com", "cf.iadsdk.apple.com"]),
+            ("com.apple.ap.promotedcontentd", ["device-config.pcms.apple.com", "sas.pcms.apple.com", "iadsdk.apple.com", "bag.itunes.apple.com"],
+             ["device-config.pcms.apple.com", "sas.pcms.apple.com", "iadsdk.apple.com", "bag.itunes.apple.com"]),
+            ("com.apple.assistantd", ["api2.smoot.apple.com", "api-glb-asae1b.smoot.apple.com", "bag.itunes.apple.com"],
+             ["*.smoot.apple.com", "bag.itunes.apple.com"]),
+            ("com.apple.cloudtelemetryd", ["gateway.icloud.com", "metrics.icloud.com"], ["gateway.icloud.com", "metrics.icloud.com"]),
+            ("com.apple.ctcategories.service", ["amp-api.apps.apple.com", "bag.itunes.apple.com", "s.mzstatic.com"],
+             ["*.apple.com", "s.mzstatic.com"]),
+            ("com.apple.findmy.findmylocateagent", ["gateway.icloud.com", "p404-fmfmobile.icloud.com"], ["*.icloud.com"]),
+            ("com.apple.helpd", ["cds.apple.com", "help.apple.com", "ipcdn.apple.com"], ["cds.apple.com", "help.apple.com", "ipcdn.apple.com"]),
+            ("com.apple.itunescloudd",
+             ["bag.itunes.apple.com", "musicstatus.itunes.apple.com", "radio.itunes.apple.com", "sf-api-token-service.itunes.apple.com",
+              "amp-api.music.apple.com", "apps.mzstatic.com", "s.mzstatic.com"],
+             ["*.itunes.apple.com", "amp-api.music.apple.com", "apps.mzstatic.com", "s.mzstatic.com"]),
+            ("com.apple.jetpackassetd", ["bag.itunes.apple.com", "apps.mzstatic.com", "sb.music.apple.com"],
+             ["bag.itunes.apple.com", "apps.mzstatic.com", "sb.music.apple.com"]),
+            ("com.apple.networkserviceproxy", ["mask-api.icloud.com", "gateway.icloud.com", "tether.edge.apple"],
+             ["mask-api.icloud.com", "gateway.icloud.com", "tether.edge.apple"]),
+            ("com.apple.photoanalysisd", ["bag.itunes.apple.com", "gsp36-ssl.ls.apple.com", "gsp51-ssl.ls.apple.com"],
+             ["bag.itunes.apple.com", "*.ls.apple.com"]),
+            ("com.apple.privatecloudcomputed", ["gateway-oblivious.apple.com", "apple-relay.fastly-edge.com", "apple-relay.cloudflare.com"],
+             ["gateway-oblivious.apple.com", "apple-relay.fastly-edge.com", "apple-relay.cloudflare.com"]),
+            ("com.apple.rtcreportingd", ["pancake.apple.com", "metrics.icloud.com"], ["pancake.apple.com", "metrics.icloud.com"]),
+            ("com.apple.systempreferences.AppleIDSettings", ["gsa.apple.com", "p404-acsegateway.icloud.com"], ["gsa.apple.com", "*.icloud.com"]),
+            ("com.apple.transparencyd", ["kt-prod.ess.apple.com", "init-kt.apple.com"], ["kt-prod.ess.apple.com", "init-kt.apple.com"]),
+        ]
+        #expect(seen.count == 43 + 18)
+        for (id, hosts, entry) in seen {
+            let service = SigningIdentity(signingID: id, teamID: nil)
+            for host in hosts { #expect(AppleServices.allows(service, host: host), "\(id) \(host)") }
+            #expect(Set(AppleServices.table[id]?.map(\.source) ?? []) == Set(entry) && AppleServices.table[id]?.count == entry.count, "\(id)")
+            // The same identifier from anyone else, or a host outside the entry, gets nothing.
+            #expect(!AppleServices.covers(SigningIdentity(signingID: id, teamID: "ABCDE12345")), "\(id)")
+            for host in ["example.org", "apple.com.example.org", "www.icloud.com.evil.example", "evil.fastly-edge.com",
+                         "cloudflare.com"] {
+                #expect(!AppleServices.allows(service, host: host), "\(id) \(host)")
+            }
+        }
+        // A relay is its service's alone: no other service reaches it, the third one seen there
+        // (twice) included, and neither service reaches another host of the relay's company.
+        let safeBrowsing = SigningIdentity(signingID: "com.apple.Safari.SafeBrowsing", teamID: nil)
+        let privateCloud = SigningIdentity(signingID: "com.apple.privatecloudcomputed", teamID: nil)
+        #expect(AppleServices.allows(privateCloud, host: "apple-relay.fastly-edge.com"))
+        #expect(!AppleServices.allows(safeBrowsing, host: "apple-relay.fastly-edge.com"))
+        #expect(!AppleServices.allows(privateCloud, host: "ohttp-relay1.fastly-edge.com"))
+        for id in ["com.apple.shazameventsd", "com.apple.cloudd", "com.apple.akd", "com.apple.appstoreagent"] {
+            let other = SigningIdentity(signingID: id, teamID: nil)
+            for relay in ["apple-relay.cloudflare.com", "apple-relay.fastly-edge.com", "ohttp-relay1.fastly-edge.com"] {
+                #expect(!AppleServices.allows(other, host: relay), "\(id) \(relay)")
+            }
+        }
+        // Left out though seen at Apple's hosts only: Safari's helpers and the shortcuts runner.
+        for id in ["com.apple.Safari.PasswordBreachAgent", "com.apple.SafariPlatformSupport.Helper",
+                   "com.apple.WorkflowKit.BackgroundShortcutRunner"] {
+            #expect(!AppleServices.covers(SigningIdentity(signingID: id, teamID: nil)), "\(id)")
         }
     }
 }

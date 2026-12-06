@@ -19,6 +19,9 @@
 // and nsurlsessiond (which downloads for any app) are left out, and AppleServicesTests checks it. An
 // agent that uses them still needs a rule or an approval. So is accountsd, which signs in to the
 // accounts the user adds (Google's among them); dataaccessd and the contacts sync get iCloud only.
+// Left out for the same reason in December 2026, though they were seen reaching only Apple's
+// domains: the service that runs the user's shortcuts in the background, which fetch any URL, and
+// two helpers of Safari, of which only the Safe Browsing service is here.
 //
 // Where each entry comes from:
 // - "Mac": seen in the daemon's event log (events.jsonl) during ask-mode runs on a MacBook Air with
@@ -26,7 +29,11 @@
 //   seen host is widened to the Apple domain the service uses (ls.apple.com to *.apple.com, for
 //   example), or kept alone where the service needs no other ("only that host"). An iCloud host
 //   that starts with pNNN- names the account's partition (p404 on that Mac), which differs between
-//   accounts, so an entry that saw one takes *.icloud.com.
+//   accounts, so an entry that saw one takes *.icloud.com. "Mac (12 November–6 December 2026)" is
+//   the second pass over that log, for 1.2.2: in those weeks the agent was asked about 43 services
+//   that reached only Apple's domains and were not here, and about hosts on Apple's domains that
+//   18 entries did not list, 226 of the 1,730 questions of 1 to 6 December. It approved nearly all
+//   of them, and the rest timed out while the Mac slept.
 // - "Apple": the hosts Apple lists for that feature in "Use Apple products on enterprise networks"
 //   (support.apple.com/101555).
 // - "known": a well-known macOS service whose signing identifier was read with `codesign -dv` on the
@@ -34,6 +41,14 @@
 // Some flows carry the name a host's CNAME points to rather than the host itself (geod's akadns.net
 // host on the Mac), so iCloud entries also list apple-dns.net and update entries aaplimg.com, both
 // Apple's own domains for those targets.
+//
+// Relays: Safe Browsing and Private Cloud Compute send their requests through a relay that another
+// company runs (Oblivious HTTP), so that Apple does not learn who asks, and the relay's host is on
+// that company's domain. From 12 November to 6 December 2026 the agent approved those hosts 23
+// times and denied them 28. Since 1.2.2 each of the two services gets the exact relay hosts it was
+// seen to use, with no pattern, and no other service gets them (decided on 6 December 2026): a
+// third service seen at one of them twice is still asked about. Besides the certificate checks
+// they are the only hosts here outside Apple's domains, and AppleServicesTests holds the list.
 //
 // Certificate checks: trustd (and ocspd, which macOS 27 still ships) fetch OCSP responses, CRLs and
 // missing intermediate certificates from the URLs inside the certificate being checked. They get a
@@ -65,103 +80,220 @@ public enum AppleServices {
         // Mac (0.3 runs, 3–4 November 2026): init.itunes.apple.com, bag.itunes.apple.com. Music's
         // artwork. Only those hosts.
         ("com.apple.AMPArtworkAgent", ["init.itunes.apple.com", "bag.itunes.apple.com"]),
-        // Mac (0.3 runs, 3–4 November 2026): init.itunes.apple.com, bag.itunes.apple.com. Music's
-        // library. Only those hosts.
-        ("com.apple.AMPLibraryAgent", ["init.itunes.apple.com", "bag.itunes.apple.com"]),
+        // Mac (0.3 runs, 3–4 November 2026): init.itunes.apple.com, bag.itunes.apple.com. Music's library.
+        // Mac (12 November–6 December 2026): fpinit, musicstatus, p37-buy and pd under itunes.apple.com,
+        // and s.mzstatic.com. The number in p37-buy differs between accounts, so the entry takes the iTunes
+        // Store's domain.
+        ("com.apple.AMPLibraryAgent", ["*.itunes.apple.com", "s.mzstatic.com"]),
         // Mac (0.3.0 runs): p404-contacts.icloud.com. iCloud contacts only: like dataaccessd, it also
         // syncs any other account the user adds, which needs a rule.
         ("com.apple.AddressBookSourceSync", ["*.icloud.com", "*.apple-dns.net"]),
+        // Mac (12 November–6 December 2026): thirteen hosts under apple.com and mzstatic.com
+        // (amp-api.apps.apple.com, search.itunes.apple.com, is1-ssl.mzstatic.com and others). The App Store
+        // app, as appstoreagent.
+        ("com.apple.AppStore", ["*.apple.com", "*.mzstatic.com"]),
         // Mac (0.3 runs, 3–4 November 2026): lcdn-locator.apple.com. Finds a content cache on the
         // network. Only that host.
         ("com.apple.AssetCacheLocatorService", ["lcdn-locator.apple.com"]),
+        // Mac (12 November–6 December 2026): configuration.apple.com. The agent behind sign-in sheets and
+        // passkeys. Only that host.
+        ("com.apple.AuthenticationServicesCore.AuthenticationServicesAgent", ["configuration.apple.com"]),
         // Mac (0.3 runs, 3–4 November 2026): init.ess.apple.com. Call history sync. Only that host.
         ("com.apple.CallHistorySyncHelper", ["init.ess.apple.com"]),
         // Mac (0.3 runs, 3–4 November 2026): p404-quota.icloud.com. iCloud features of the account.
         ("com.apple.FeatureAccessAgent", ["*.icloud.com"]),
-        // Mac (0.3 runs, 3–4 November 2026): websitereview.corp.apple.com. Safari's Safe Browsing
-        // service, not Safari or WebKit, which fetch any URL. Only that host.
-        ("com.apple.Safari.SafeBrowsing", ["websitereview.corp.apple.com"]),
+        // Mac (12 November–6 December 2026): lookup-api.apple.com. The Look Up panel. Only that host.
+        ("com.apple.LookupViewService", ["lookup-api.apple.com"]),
+        // Mac (12 November–6 December 2026): gs.apple.com, xp.apple.com. A service of Software Update. Only
+        // those hosts.
+        ("com.apple.MobileSoftwareUpdate.UpdateBrainService", ["gs.apple.com", "xp.apple.com"]),
+        // Mac (12 November–6 December 2026): eight hosts under itunes.apple.com (bag, init, fpinit,
+        // musicstatus, p37-buy, se2, sync, upp), amp-api.music.apple.com and amp-api-edge.music.apple.com,
+        // s.mzstatic.com and mask-api.icloud.com. The Music app. The number in p37-buy differs between
+        // accounts, so the entry takes the iTunes Store's and Music's domains.
+        ("com.apple.Music", ["*.itunes.apple.com", "*.music.apple.com", "*.mzstatic.com",
+                             "mask-api.icloud.com"]),
+        // Mac (0.3 runs, 3–4 November 2026): websitereview.corp.apple.com. Safari's Safe Browsing service,
+        // not Safari or WebKit, which fetch any URL. Mac (12 November–6 December 2026):
+        // configuration.apple.com, mask.icloud.com, token.safebrowsing.apple, proxy.safebrowsing.apple, and
+        // its two relays (see "Relays" at the top of this file). Only those hosts.
+        ("com.apple.Safari.SafeBrowsing", ["websitereview.corp.apple.com", "configuration.apple.com",
+                                           "mask.icloud.com", "token.safebrowsing.apple",
+                                           "proxy.safebrowsing.apple", "ohttp-relay1.fastly-edge.com",
+                                           "apple-relay.cloudflare.com"]),
+        // Mac (12 November–6 December 2026): itunes.apple.com, is1-ssl.mzstatic.com. Screen Time's
+        // settings, for the names and icons of apps; the artwork hosts are numbered.
+        ("com.apple.Screen-Time-Settings.extension", ["itunes.apple.com", "*.mzstatic.com"]),
+        // Mac (12 November–6 December 2026): xp.apple.com. Software Update's settings. Only that host.
+        ("com.apple.Software-Update-Settings.extension", ["xp.apple.com"]),
+        // Mac (12 November–6 December 2026): xp.apple.com. Software Update's notifications. Only that host.
+        ("com.apple.SoftwareUpdateNotificationManager", ["xp.apple.com"]),
         // Mac (0.3 runs, 3–4 November 2026): stocks-data-service.apple.com. Spotlight's settings.
         // Only that host.
         ("com.apple.Spotlight-Settings.extension", ["stocks-data-service.apple.com"]),
+        // Mac (12 November–6 December 2026): bag.itunes.apple.com, fpinit.itunes.apple.com,
+        // stocks-data-service.apple.com. Stocks' data service. Only those hosts.
+        ("com.apple.StocksKitService", ["bag.itunes.apple.com", "fpinit.itunes.apple.com",
+                                        "stocks-data-service.apple.com"]),
         // Mac (0.3 runs, 3–4 November 2026): radarsubmissions.apple.com. Diagnostics the user
         // chose to share. Only that host.
         ("com.apple.SubmitDiagInfo", ["radarsubmissions.apple.com"]),
+        // Mac (12 November–6 December 2026): valid.apple.com. The updater of the revocation data trustd
+        // checks certificates against. Only that host.
+        ("com.apple.ValidUpdater", ["valid.apple.com"]),
         // Mac: gsas.apple.com. AuthKit, Apple Account sign-in.
         ("com.apple.akd", ["*.apple.com", "*.icloud.com"]),
-        // Mac (0.3 runs, 3–4 November 2026): bag.itunes.apple.com. Apple Media Services accounts.
-        // Only that host.
-        ("com.apple.amsaccountsd", ["bag.itunes.apple.com"]),
+        // Mac (0.3 runs, 3–4 November 2026): bag.itunes.apple.com. Apple Media Services accounts. Mac (12
+        // November–6 December 2026): amp-account, fpinit and ts under itunes.apple.com, s.mzstatic.com,
+        // xp.apple.com. Only those hosts.
+        ("com.apple.amsaccountsd", ["bag.itunes.apple.com", "amp-account.itunes.apple.com",
+                                    "fpinit.itunes.apple.com", "ts.itunes.apple.com", "s.mzstatic.com",
+                                    "xp.apple.com"]),
         // Mac (0.3.0 runs): amp-api.media.apple.com, bag.itunes.apple.com, xp.apple.com,
         // apps.mzstatic.com. Apple Media Services, behind the App Store, Music and TV.
         ("com.apple.amsengagementd", ["*.apple.com", "*.mzstatic.com"]),
         // Mac (0.3 runs, 3–4 November 2026): bag.itunes.apple.com. Apple Media Services storage.
         // Only that host.
         ("com.apple.amsondevicestoraged", ["bag.itunes.apple.com"]),
-        // Mac (0.3 runs, 3–4 November 2026): bag.itunes.apple.com, partiality.itunes.apple.com.
-        // Apple's ad privacy service. Only those hosts.
-        ("com.apple.ap.adprivacyd", ["bag.itunes.apple.com", "partiality.itunes.apple.com"]),
-        // Mac (0.3 runs, 3–4 November 2026): device-config.pcms.apple.com. Apple's promoted content.
-        // Only that host.
-        ("com.apple.ap.promotedcontentd", ["device-config.pcms.apple.com"]),
+        // Mac (0.3 runs, 3–4 November 2026): bag.itunes.apple.com, partiality.itunes.apple.com. Apple's ad
+        // privacy service. Mac (12 November–6 December 2026): cf.iadsdk.apple.com. Only those hosts.
+        ("com.apple.ap.adprivacyd", ["bag.itunes.apple.com", "partiality.itunes.apple.com",
+                                     "cf.iadsdk.apple.com"]),
+        // Mac (0.3 runs, 3–4 November 2026): device-config.pcms.apple.com. Apple's promoted content. Mac
+        // (12 November–6 December 2026): sas.pcms.apple.com, iadsdk.apple.com, bag.itunes.apple.com. Only
+        // those hosts.
+        ("com.apple.ap.promotedcontentd", ["device-config.pcms.apple.com", "sas.pcms.apple.com",
+                                           "iadsdk.apple.com", "bag.itunes.apple.com"]),
         // Mac (0.3 runs, 3–4 November 2026): setup.icloud.com. The Apple Account. Only that host.
         ("com.apple.appleaccountd", ["setup.icloud.com"]),
         // known: App Store downloads and updates. Apple: App Store hosts.
         ("com.apple.appstoreagent", ["*.apple.com", "*.mzstatic.com", "*.cdn-apple.com"]),
+        // Mac (12 November–6 December 2026): three hosts under apps.apple.com, bag.itunes.apple.com,
+        // configuration.apple.com and fpinit.itunes.apple.com. The App Store's pieces inside other apps.
+        // Only those hosts.
+        ("com.apple.appstorecomponentsd", ["amp-api-edge.apps.apple.com", "amp-api-search-edge.apps.apple.com",
+                                           "amp-api.apps.apple.com", "bag.itunes.apple.com",
+                                           "configuration.apple.com", "fpinit.itunes.apple.com"]),
+        // known: the App Store's other daemon, as appstoreagent. Apple: App Store hosts.
         ("com.apple.appstored", ["*.apple.com", "*.mzstatic.com", "*.cdn-apple.com"]),
         // Apple: push notifications, *.push.apple.com.
         ("com.apple.apsd", ["*.push.apple.com"]),
-        // Mac (0.3 runs, 3–4 November 2026): api2.smoot.apple.com. Siri. Only that host.
-        ("com.apple.assistantd", ["api2.smoot.apple.com"]),
+        // Mac (12 November–6 December 2026): bag.itunes.apple.com. Ask to Buy. Only that host.
+        ("com.apple.askpermissiond", ["bag.itunes.apple.com"]),
+        // Mac (0.3 runs, 3–4 November 2026): api2.smoot.apple.com. Siri. Mac (12 November–6 December 2026):
+        // api-glb-asae1b.smoot.apple.com, a host named for a region, so the entry takes smoot.apple.com;
+        // and bag.itunes.apple.com.
+        ("com.apple.assistantd", ["*.smoot.apple.com", "bag.itunes.apple.com"]),
+        // Mac (12 November–6 December 2026): bpapi.apple.com. Enrolment in beta software. Only that host.
+        ("com.apple.betaenrollmentagent", ["bpapi.apple.com"]),
+        // Mac (12 November–6 December 2026): amp-api.apps.apple.com, bag.itunes.apple.com. The Siri AI app
+        // (/System/Applications). Only those hosts.
+        ("com.apple.campo", ["amp-api.apps.apple.com", "bag.itunes.apple.com"]),
         // known: captive portal detection.
         ("com.apple.captiveagent", ["captive.apple.com"]),
         // Mac: gateway.icloud.com. Apple: iCloud and CloudKit hosts.
         ("com.apple.cloudd", ["*.icloud.com", "*.icloud-content.com", "*.apple-cloudkit.com", "*.apple-dns.net"]),
-        // Mac (0.3 runs, 3–4 November 2026): gateway.icloud.com. iCloud's telemetry. Only that host.
-        ("com.apple.cloudtelemetryd", ["gateway.icloud.com"]),
+        // Mac (12 November–6 December 2026): configuration.apple.com. iCloud Photos' daemon, seen fetching
+        // its configuration. Only that host.
+        ("com.apple.cloudphotod", ["configuration.apple.com"]),
+        // Mac (0.3 runs, 3–4 November 2026): gateway.icloud.com. iCloud's telemetry. Mac (12 November–6
+        // December 2026): metrics.icloud.com. Only those hosts.
+        ("com.apple.cloudtelemetryd", ["gateway.icloud.com", "metrics.icloud.com"]),
         // known: App Store purchases. Apple: App Store hosts.
         ("com.apple.commerce", ["*.apple.com", "*.mzstatic.com"]),
         // Mac: www.apple.com. Only that host.
         ("com.apple.controlcenter", ["www.apple.com"]),
-        // Mac (0.3.0 runs): amp-api.apps.apple.com, bag.itunes.apple.com. App categories, which
-        // Screen Time uses.
-        ("com.apple.ctcategories.service", ["*.apple.com"]),
+        // Mac (0.3.0 runs): amp-api.apps.apple.com, bag.itunes.apple.com. App categories, which Screen Time
+        // uses. Mac (12 November–6 December 2026): s.mzstatic.com.
+        ("com.apple.ctcategories.service", ["*.apple.com", "s.mzstatic.com"]),
         // Mac: p404-caldav.icloud.com. iCloud calendars and contacts only: dataaccessd also syncs any
         // other account the user adds (the Mac showed calendar.google.com), which needs a rule.
         ("com.apple.dataaccess.dataaccessd", ["*.icloud.com", "*.apple-dns.net"]),
+        // Mac (12 November–6 December 2026): register.appattest.apple.com. App Attest and DeviceCheck. Only
+        // that host.
+        ("com.apple.devicecheckd", ["register.appattest.apple.com"]),
+        // Mac (12 November–6 December 2026): setup.icloud.com. Family Sharing. Only that host.
+        ("com.apple.familycircled", ["setup.icloud.com"]),
         // Mac (0.3 runs, 3–4 November 2026): p404-fmipmobile.icloud.com. The Find My app.
         ("com.apple.findmy", ["*.icloud.com"]),
-        // Mac (0.3 runs, 3–4 November 2026): gateway.icloud.com. Find My's location agent. Only that
-        // host.
-        ("com.apple.findmy.findmylocateagent", ["gateway.icloud.com"]),
+        // Mac (0.3 runs, 3–4 November 2026): gateway.icloud.com. Find My's location agent. Mac (12
+        // November–6 December 2026): p404-fmfmobile.icloud.com, a host of the account's partition, so the
+        // entry takes icloud.com.
+        ("com.apple.findmy.findmylocateagent", ["*.icloud.com"]),
+        // Mac (12 November–6 December 2026): fp-assets.cdn-apple.com,
+        // silverbullet-external.itunes.apple.com. The assets of FairPlay, Apple's content protection. Only
+        // those hosts.
+        ("com.apple.fpassetmanagerd", ["fp-assets.cdn-apple.com", "silverbullet-external.itunes.apple.com"]),
+        // Mac (12 November–6 December 2026): bag.itunes.apple.com, and friend, init, profile and static
+        // under gc.apple.com. Game Center, which gets its domain.
+        ("com.apple.gamed", ["bag.itunes.apple.com", "*.gc.apple.com"]),
         // Mac: gsp57-ssl-background.ls.apple.com, and background-weighted.ls4-apple.com.akadns.net, a
         // CNAME target in Apple's zone at Akamai. Maps and location services.
         ("com.apple.geod", ["*.apple.com", "*.ls4-apple.com.akadns.net"]),
-        // Mac (0.3 runs, 3–4 November 2026): cds.apple.com. Help's content. Only that host.
-        ("com.apple.helpd", ["cds.apple.com"]),
+        // Mac (0.3 runs, 3–4 November 2026): cds.apple.com. Help's content. Mac (12 November–6 December
+        // 2026): help.apple.com, ipcdn.apple.com. Only those hosts.
+        ("com.apple.helpd", ["cds.apple.com", "help.apple.com", "ipcdn.apple.com"]),
+        // Mac (12 November–6 December 2026): configuration.apple.com. The Home app's daemon, seen fetching
+        // its configuration. Only that host.
+        ("com.apple.homed", ["configuration.apple.com"]),
         // Mac (0.3 runs, 3–4 November 2026): setup.icloud.com, p404-quota.icloud.com. iCloud
         // settings and storage.
         ("com.apple.iCloudHelper", ["*.icloud.com"]),
+        // Mac (12 November–6 December 2026): p404-acsegateway.icloud.com, setup.icloud.com. iCloud's
+        // notices about the account and its storage.
+        ("com.apple.iCloudNotificationAgent", ["*.icloud.com"]),
+        // Mac (12 November–6 December 2026): p404-fmip.icloud.com. Find My Mac.
+        ("com.apple.icloud.findmydeviced", ["*.icloud.com"]),
         // Mac (0.3 runs, 3–4 November 2026): gateway.icloud.com, p404-fmipmobile.icloud.com. Find
         // My's network of devices.
         ("com.apple.icloud.searchpartyuseragent", ["*.icloud.com"]),
+        // Mac (12 November–6 December 2026): setup.icloud.com. An iCloud daemon (/usr/libexec/icloudwebd).
+        // Only that host.
+        ("com.apple.icloudwebd", ["setup.icloud.com"]),
         // known: iMessage and FaceTime identities (*.ess.apple.com).
         ("com.apple.identityservicesd", ["*.apple.com", "*.icloud.com"]),
-        // Mac (0.3 runs, 3–4 November 2026): bag.itunes.apple.com. iCloud Music Library. Only that
-        // host.
-        ("com.apple.itunescloudd", ["bag.itunes.apple.com"]),
-        // Mac (0.3 runs, 3–4 November 2026): bag.itunes.apple.com. Apple Media Services assets. Only
-        // that host.
-        ("com.apple.jetpackassetd", ["bag.itunes.apple.com"]),
+        // Mac (12 November–6 December 2026): swscan.apple.com, the software update catalog. Migration
+        // Assistant's daemon. Only that host.
+        ("com.apple.installandsetup.systemmigrationd", ["swscan.apple.com"]),
+        // Mac (0.3 runs, 3–4 November 2026): bag.itunes.apple.com. iCloud Music Library. Mac (12 November–6
+        // December 2026): fpinit, musicstatus, radio and sf-api-token-service under itunes.apple.com, so
+        // the entry takes the iTunes Store's domain as AMPLibraryAgent's does; and amp-api.music.apple.com,
+        // apps.mzstatic.com, s.mzstatic.com.
+        ("com.apple.itunescloudd", ["*.itunes.apple.com", "amp-api.music.apple.com", "apps.mzstatic.com",
+                                    "s.mzstatic.com"]),
+        // Mac (0.3 runs, 3–4 November 2026): bag.itunes.apple.com. Apple Media Services assets. Mac (12
+        // November–6 December 2026): apps.mzstatic.com, sb.music.apple.com. Only those hosts.
+        ("com.apple.jetpackassetd", ["bag.itunes.apple.com", "apps.mzstatic.com", "sb.music.apple.com"]),
+        // Mac (12 November–6 December 2026): configuration.apple.com. Siri's knowledge agent, seen fetching
+        // its configuration. Only that host.
+        ("com.apple.knowledge-agent", ["configuration.apple.com"]),
         // known: Wi-Fi location, which also sets the time zone (gs-loc.apple.com).
         ("com.apple.locationd", ["*.apple.com"]),
         // Mac (0.3 runs, 3–4 November 2026): bag.itunes.apple.com. Managed app distribution. Only
         // that host.
         ("com.apple.managedappdistributionagent", ["bag.itunes.apple.com"]),
+        // Mac (12 November–6 December 2026): bag.itunes.apple.com. Managed app distribution's daemon, as
+        // its agent below. Only that host.
+        ("com.apple.managedappdistributiond", ["bag.itunes.apple.com"]),
+        // Mac (12 November–6 December 2026): p116-sharedstreams.icloud.com. Shared Albums.
+        ("com.apple.mediastream.mstreamd", ["*.icloud.com"]),
+        // Mac (12 November–6 December 2026): xp.apple.com. An updater of Software Update
+        // (/usr/libexec/NRDUpdated). Only that host.
+        ("com.apple.mobile.NRDUpdated", ["xp.apple.com"]),
+        // Mac (12 November–6 December 2026): xp.apple.com. The other Software Update daemon
+        // (MobileSoftwareUpdate.framework). Only that host.
+        ("com.apple.mobile.softwareupdated", ["xp.apple.com"]),
+        // Mac (12 November–6 December 2026): humb.apple.com. Activation of the device. Only that host.
+        ("com.apple.mobileactivationd", ["humb.apple.com"]),
         // Mac: gdmf.apple.com, xp.apple.com. Apple: software update hosts.
         ("com.apple.mobileassetd", ["*.apple.com", "*.cdn-apple.com", "*.aaplimg.com"]),
-        // Mac: mask-api.icloud.com, iCloud Private Relay's configuration. Only that host.
-        ("com.apple.networkserviceproxy", ["mask-api.icloud.com"]),
+        // Mac (12 November–6 December 2026): cdsassets.apple.com, sse-ws-p189.apple.com. New Device
+        // Outreach, the notices about a device's coverage. Only those hosts: the second looks numbered by
+        // account, and another number is asked about.
+        ("com.apple.ndoagent", ["cdsassets.apple.com", "sse-ws-p189.apple.com"]),
+        // Mac: mask-api.icloud.com, iCloud Private Relay's configuration. Mac (12 November–6 December
+        // 2026): gateway.icloud.com, tether.edge.apple. Only those hosts.
+        ("com.apple.networkserviceproxy", ["mask-api.icloud.com", "gateway.icloud.com", "tether.edge.apple"]),
         // known (codesign: /usr/sbin/ocspd): legacy revocation checks. Same hosts as trustd.
         ("com.apple.ocspd", certificateHosts),
         // Mac (0.3 runs, 3–4 November 2026): swallow.apple.com. Feedback on Spotlight and Siri
@@ -170,44 +302,83 @@ public enum AppleServices {
         // Mac (0.3 runs, 3–4 November 2026): api.smoot.apple.com. Spotlight and Siri suggestions.
         // Only that host.
         ("com.apple.parsecd", ["api.smoot.apple.com"]),
-        // Mac (0.3 runs, 3–4 November 2026): bag.itunes.apple.com. Photos' analysis. Only that host.
-        ("com.apple.photoanalysisd", ["bag.itunes.apple.com"]),
-        // Mac (0.3 runs, 3–4 November 2026): gateway-oblivious.apple.com. Private Cloud Compute. Only
-        // that host: it also reached apple-relay.fastly-edge.com, which is not on Apple's domain and
-        // is asked about.
-        ("com.apple.privatecloudcomputed", ["gateway-oblivious.apple.com"]),
-        // Mac (0.3 runs, 3–4 November 2026): pancake.apple.com. FaceTime call quality reports. Only
-        // that host.
-        ("com.apple.rtcreportingd", ["pancake.apple.com"]),
+        // Mac (12 November–6 December 2026): smp-device-content.apple.com. Wallet's daemon. Only that host.
+        ("com.apple.passd", ["smp-device-content.apple.com"]),
+        // Mac (0.3 runs, 3–4 November 2026): bag.itunes.apple.com. Photos' analysis. Mac (12 November–6
+        // December 2026): gsp36-ssl.ls.apple.com, gsp51-ssl.ls.apple.com, the numbered hosts of Maps'
+        // location services (geod's), for the places of photos.
+        ("com.apple.photoanalysisd", ["bag.itunes.apple.com", "*.ls.apple.com"]),
+        // Mac (0.3 runs, 3–4 November 2026): gateway-oblivious.apple.com. Private Cloud Compute. It also
+        // reaches its two relays, which are not on Apple's domains and were asked about until 1.2.2 (see
+        // "Relays" at the top of this file). Only those hosts.
+        ("com.apple.privatecloudcomputed", ["gateway-oblivious.apple.com", "apple-relay.fastly-edge.com",
+                                            "apple-relay.cloudflare.com"]),
+        // Mac (12 November–6 December 2026): configuration.apple.com. Reminders' daemon, seen fetching its
+        // configuration; its sync goes through other daemons. Only that host.
+        ("com.apple.remindd", ["configuration.apple.com"]),
+        // Mac (0.3 runs, 3–4 November 2026): pancake.apple.com. FaceTime call quality reports. Mac (12
+        // November–6 December 2026): metrics.icloud.com. Only those hosts.
+        ("com.apple.rtcreportingd", ["pancake.apple.com", "metrics.icloud.com"]),
         // Mac (0.3 runs, 3–4 November 2026): p404-escrowproxy.icloud.com. iCloud Keychain escrow.
         ("com.apple.sbd", ["*.icloud.com"]),
         // Mac (building 0.3.1 in ask mode): timestamp.apple.com on port 80, the timestamp codesign
         // asks for. Without an answer in time the signature has no timestamp. Only that host.
         ("com.apple.security.XPCTimeStampingService", ["timestamp.apple.com"]),
+        // Mac (12 November–6 December 2026): aidc.apple.com. The sharing daemon (AirDrop, Handoff). Only
+        // that host; its link to nearby devices is not by name.
+        ("com.apple.sharingd", ["aidc.apple.com"]),
+        // Mac (12 November–6 December 2026): bag.itunes.apple.com, gateway-oblivious.apple.com,
+        // shazam-events.cdn-apple.com. Shazam's events. Only those hosts: it also reached a relay that is
+        // not on Apple's domain, twice, which is asked about.
+        ("com.apple.shazameventsd", ["bag.itunes.apple.com", "gateway-oblivious.apple.com",
+                                     "shazam-events.cdn-apple.com"]),
+        // Mac (12 November–6 December 2026): p404-fmipmobile.icloud.com. Siri's knowledge daemon.
+        ("com.apple.siriknowledged", ["*.icloud.com"]),
         // Mac: swscan.apple.com, xp.apple.com. Apple: software update hosts.
         ("com.apple.softwareupdated", ["*.apple.com", "*.cdn-apple.com", "*.aaplimg.com"]),
+        // Mac (12 November–6 December 2026): bag.itunes.apple.com, gateway.icloud.com. The Stocks app. Only
+        // those hosts.
+        ("com.apple.stocks", ["bag.itunes.apple.com", "gateway.icloud.com"]),
+        // Mac (12 November–6 December 2026): bag.itunes.apple.com, sandbox.itunes.apple.com. StoreKit, for
+        // purchases inside apps. Only those hosts.
+        ("com.apple.storekitagent", ["bag.itunes.apple.com", "sandbox.itunes.apple.com"]),
         // Mac (0.3 runs, 3–4 November 2026): www.apple.com. Only that host.
         ("com.apple.studentd", ["www.apple.com"]),
         // Mac (0.3 runs, 3–4 November 2026): app-site-association.cdn-apple.com. Associated domains,
         // through Apple's CDN. Only that host: a fetch from an app's own domain is asked about.
         ("com.apple.swcd", ["app-site-association.cdn-apple.com"]),
+        // Mac (12 November–6 December 2026): kttcc-prod.ess.apple.com. A transparency daemon beside
+        // transparencyd (/usr/libexec/swtransparencyd). Only that host.
+        ("com.apple.swtransparencyd", ["kttcc-prod.ess.apple.com"]),
         // Mac: api.apple-cloudkit.com, Gatekeeper's notarization ticket lookup.
         ("com.apple.syspolicyd", ["*.apple-cloudkit.com"]),
-        // Mac (0.3 runs, 3–4 November 2026): gsa.apple.com. Apple Account in System Settings. Only
-        // that host.
-        ("com.apple.systempreferences.AppleIDSettings", ["gsa.apple.com"]),
+        // Mac (0.3 runs, 3–4 November 2026): gsa.apple.com. Apple Account in System Settings. Mac (12
+        // November–6 December 2026): p404-acsegateway.icloud.com, a host of the account's partition, so the
+        // entry also takes icloud.com.
+        ("com.apple.systempreferences.AppleIDSettings", ["gsa.apple.com", "*.icloud.com"]),
         // known: network time from time.apple.com, which points into aaplimg.com.
         ("com.apple.timed", ["*.apple.com", "*.aaplimg.com"]),
         // Mac (build 4 run): ipcdn.apple.com. The Tips app's content.
         ("com.apple.tipsd", ["*.apple.com"]),
-        // Mac (0.3 runs, 3–4 November 2026): kt-prod.ess.apple.com. Key transparency for iMessage
-        // and FaceTime. Only that host.
-        ("com.apple.transparencyd", ["kt-prod.ess.apple.com"]),
+        // Mac (12 November–6 December 2026): sequoia.cdn-apple.com. Translation. Only that host.
+        ("com.apple.translationd", ["sequoia.cdn-apple.com"]),
+        // Mac (0.3 runs, 3–4 November 2026): kt-prod.ess.apple.com. Key transparency for iMessage and
+        // FaceTime. Mac (12 November–6 December 2026): init-kt.apple.com. Only those hosts.
+        ("com.apple.transparencyd", ["kt-prod.ess.apple.com", "init-kt.apple.com"]),
         // Apple: certificate validation. See the comment at the top of this file.
         ("com.apple.trustd", certificateHosts),
+        // Mac (12 November–6 December 2026): chickadee.smoot.apple.com. An upload worker for Safari's
+        // search suggestions, an extension of its own and not Safari. Only that host.
+        ("com.apple.unilog.SafariSearchUploadWorker", ["chickadee.smoot.apple.com"]),
         // Mac (0.3 runs, 3–4 November 2026): configuration.apple.com, sylvan.apple.com. Aerial
         // wallpapers. Only those hosts.
         ("com.apple.wallpaper.extension.aerials", ["configuration.apple.com", "sylvan.apple.com"]),
+        // Mac (12 November–6 December 2026): tether.edge.apple, weather-edge.apple.com. Weather. Only those
+        // hosts.
+        ("com.apple.weatherd", ["tether.edge.apple", "weather-edge.apple.com"]),
+        // Mac (12 November–6 December 2026): wps.apple.com. The daemon of WebPrivacy.framework. Only that
+        // host.
+        ("com.apple.webprivacyd", ["wps.apple.com"]),
     ]
 
     /// The patterns of each entry, by signing identifier.

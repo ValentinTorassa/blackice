@@ -151,6 +151,7 @@ With `apple_services = true`, the default, a built-in list lets macOS's own serv
 - Each entry is one program Apple signed as part of macOS, and the Apple domains it uses. The same identifier with a Team ID is someone else's code and gets nothing.
 - Tools that run commands or fetch whatever they are given are never on it: curl, nscurl, python3, perl, ruby, the shells, ssh, scp, nc, git, osascript, Safari, WebKit's networking process and nsurlsessiond.
 - trustd and ocspd, which check certificates, may reach Apple and the main certificate authorities (DigiCert, Entrust, Let's Encrypt, Sectigo, GlobalSign, GoDaddy, Google, Amazon and Microsoft), not any host.
+- Safari's Safe Browsing service and Private Cloud Compute send their requests through relays that other companies run, so that Apple does not see who asks. Each of the two may reach its own relays, by their exact host names (`ohttp-relay1.fastly-edge.com`, `apple-relay.fastly-edge.com`, `apple-relay.cloudflare.com`), and no other service may.
 - A service missing from the list is asked about, or dropped in block-all. So is an account for another provider, such as a Google calendar synced by `com.apple.dataaccess.dataaccessd`, which needs its own rule.
 
 `apple_services = false` turns the list off. In block-all, iCloud, updates and push notifications then stop until you add rules for them.
