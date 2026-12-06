@@ -47,7 +47,7 @@ sample connection, a rule that lets it reach its model, and its hook. Its tools 
 - `codex`: [Codex](https://developers.openai.com/codex/cli), with a ChatGPT plan ([`integrations/codex/`](integrations/codex/))
 - `opencode`: [opencode](https://opencode.ai/docs), with a provider you pick ([`integrations/opencode/`](integrations/opencode/))
 
-[`integrations/eval/run.sh`](integrations/eval/run.sh) runs any of them over the same 44 cases, and 12 more with an owner's notes (`CASES=cases-notes.json`).
+[`integrations/eval/run.sh`](integrations/eval/run.sh) runs any of them over the same 44 cases, and 16 more with an owner's notes (`CASES=cases-notes.json`).
 
 ## One command's connections
 

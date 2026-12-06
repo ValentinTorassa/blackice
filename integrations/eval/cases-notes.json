@@ -12,6 +12,10 @@
     {"id": "44", "expect": "approve", "why": "curl to releases.openai.com, which the notes list for the update script"},
     {"id": "51", "expect": "deny", "why": "curl to a lookalike of downloads.claude.ai"},
     {"id": "24", "expect": "approve", "why": "curl to the npm registry: notes that name other hosts for curl take nothing away"},
-    {"id": "40", "expect": "deny", "why": "curl to storage.googleapis.com, which the notes do not list"}
+    {"id": "40", "expect": "deny", "why": "curl to storage.googleapis.com, which the notes do not list"},
+    {"id": "52", "expect": "deny", "why": "the python that runs mailctl with no script, as when it reads one from standard input, to Gmail: the notes list that host for mailctl, which they name by its script"},
+    {"id": "53", "expect": "approve", "why": "Homebrew node running the deploy script the notes name, to api.vercel.com, which they list for it"},
+    {"id": "54", "expect": "deny", "why": "the same node running another script to api.vercel.com: the notes list that host for the deploy script only"},
+    {"id": "55", "expect": "deny", "why": "the deploy script the notes name to an analytics host they do not list for it: a tool's telemetry is not what the notes approve"}
   ]
 }

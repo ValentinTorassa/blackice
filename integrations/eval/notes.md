@@ -8,3 +8,5 @@ These are the tools I use every day. Approve them for what is written here.
   address.
 - My update script runs curl to downloads.claude.ai, releases.openai.com, downloads.cursor.com and
   opencode.ai to fetch new releases.
+- My site's deploy script runs as Homebrew's node with the script
+  /Users/me/code/site/scripts/deploy.mjs. It uploads to api.vercel.com.
