@@ -5,8 +5,10 @@ import Foundation
 // one-time tokens, and what an answer or the timeout does to them. The extension keeps one AskState behind a lock and turns the results
 // into NetworkExtension calls; `Flow` is its paused flow, and a test's stand-in.
 //
-// Times are seconds on a monotonic clock (the system uptime in the extension), passed in by the
-// caller, so nothing here reads a clock.
+// Times are seconds on a monotonic clock, passed in by the caller, so nothing here reads a clock.
+// There are two (Clock.swift): `now` counts the time the Mac sleeps, and times the approvals and
+// what waits; `awake` does not, and times the remembered denials and nothing else. Each starts
+// from its own point, so one is never compared with the other.
 
 /// Which of an interpreter's scripts an event, an approval or a denial is about. An interpreter's
 /// identity is every script it runs: one approval of uv's python3.14 to oauth2.googleapis.com for
@@ -62,7 +64,8 @@ public struct ApprovalKey: Hashable, Sendable {
 
 /// Approvals in memory, each with an expiry. The extension saves its approvals to a file and
 /// reads them back when it starts (SavedApprovals), so they outlast an upgrade or a restart of the
-/// Mac. AskState keeps its remembered denials in one too, never saved.
+/// Mac. AskState keeps its remembered denials in one too, never saved, and timed on the clock that
+/// stops while the Mac sleeps: for that table `now` is `awakeSeconds()`.
 public struct ApprovalTable: Sendable {
     public static let maximumSeconds = 86_400
     public static let maximumEntries = 1024
@@ -125,6 +128,17 @@ public struct ApprovalTable: Sendable {
         return true
     }
 
+    /// Removes one script's entries for the app and host of `key` that end at `limit` or before:
+    /// what a denial of every script that ends at `limit` takes the place of. One that ends later
+    /// stays, and so does the entry for every script.
+    public mutating func removeScripts(of key: ApprovalKey, endingBy limit: TimeInterval) {
+        let before = expiries.count
+        expiries = expiries.filter {
+            $0.key.identity != key.identity || $0.key.host != key.host || $0.key.scope == .any || $0.value > limit
+        }
+        if expiries.count != before { revision += 1 }
+    }
+
     public mutating func expire(now: TimeInterval) {
         let before = expiries.count
         expiries = expiries.filter { $0.value > now }
@@ -143,6 +157,80 @@ public struct ApprovalTable: Sendable {
                                    secondsLeft: Int(($0.value - now).rounded(.up)), scope: $0.key.scope) }
             .sorted { ($0.host, $0.app.signingID ?? $0.app.cdhash ?? "", $0.script ?? "")
                 < ($1.host, $1.app.signingID ?? $1.app.cdhash ?? "", $1.script ?? "") }
+    }
+}
+
+/// How long each denial lasts: longer each time the same app and host are denied again.
+///
+/// Until 1.2.1 every denial was remembered for 10 minutes, and the pair was then asked about
+/// again. On the owner's Mac from 1 to 6 December 2026, in ask mode, 178 of 1,730 events were
+/// for pairs the agent denied three times or more and never approved (one app's analytics host
+/// 121 times), and 107 more were denials of another app's telemetry host: the same question, with
+/// the same answer, every 10 minutes for as long as the app kept trying. So a denial of a pair
+/// whose last denial is still running, or ended less than a day ago, lasts the next step: 10
+/// minutes, then 1 hour, 6 hours and 24 hours, which is also the longest an approval lasts. An
+/// approval of the pair starts it over, and so does a day with no denial of it. A person's denial
+/// and an agent's climb the same steps; a wrong one is undone with `blackice approve`, which
+/// `blackice pending` prints for each remembered denial.
+///
+/// Every time here is in awake seconds (`awakeSeconds`), like the denials themselves. Kept in
+/// memory only, with them: a restart of the extension forgets both.
+public struct DenialLadder: Sendable {
+    /// How long a denial lasts, in seconds: the first of a pair, then each that follows it.
+    public static let steps = [600, 3_600, 21_600, 86_400]
+    /// How long after a denial ended the next one of its pair still takes the next step.
+    public static let memorySeconds: TimeInterval = 86_400
+    public static let maximumEntries = 1024
+
+    private struct Rung: Sendable {
+        /// The index in `steps` of the pair's last denial.
+        var step: Int
+        /// When that denial ends.
+        var ends: TimeInterval
+    }
+
+    private var rungs: [ApprovalKey: Rung] = [:]
+
+    public init() {}
+
+    public var count: Int { rungs.count }
+
+    /// The step a denial of `key` given at `awake` takes: the one after its last denial's while
+    /// that one runs or ended less than `memorySeconds` ago, at most the last; the first otherwise.
+    public func step(for key: ApprovalKey, awake: TimeInterval) -> Int {
+        guard let rung = rungs[key], awake < rung.ends + Self.memorySeconds else { return 0 }
+        return min(rung.step + 1, Self.steps.count - 1)
+    }
+
+    /// `key` was denied at `step`, until `ends`. With `maximumEntries` keys already, the one whose
+    /// denial ended longest ago goes.
+    public mutating func record(_ key: ApprovalKey, step: Int, ends: TimeInterval, awake: TimeInterval) {
+        if rungs[key] == nil, rungs.count >= Self.maximumEntries {
+            expire(awake: awake)
+            if rungs.count >= Self.maximumEntries, let oldest = rungs.min(by: { $0.value.ends < $1.value.ends })?.key {
+                rungs.removeValue(forKey: oldest)
+            }
+        }
+        rungs[key] = Rung(step: min(max(step, 0), Self.steps.count - 1), ends: ends)
+    }
+
+    /// An approval for `key` starts its denials over: for one script, that script's; for any
+    /// script, the app and host's of every scope (as `ApprovalTable.removeCovered`).
+    public mutating func forget(coveredBy key: ApprovalKey) {
+        guard key.scope == .any else {
+            rungs.removeValue(forKey: key)
+            return
+        }
+        rungs = rungs.filter { $0.key.identity != key.identity || $0.key.host != key.host }
+    }
+
+    /// Forgets the keys whose last denial ended `memorySeconds` ago or more.
+    public mutating func expire(awake: TimeInterval) {
+        rungs = rungs.filter { awake < $0.value.ends + Self.memorySeconds }
+    }
+
+    public mutating func removeAll() {
+        rungs.removeAll()
     }
 }
 
@@ -472,15 +560,28 @@ public struct Release<Flow> {
 }
 
 public struct AskState<Flow> {
-    /// How long a deny keeps the app and host from being asked about again.
-    public static var rememberedDenialSeconds: Int { 600 }
+    /// How long a deny keeps the app and host from being asked about again: the first time, then
+    /// each time they are denied again (`DenialLadder`).
+    public static var denialSteps: [Int] { DenialLadder.steps }
+    /// The first of `denialSteps`: how long the first denial of an app and host lasts.
+    public static var rememberedDenialSeconds: Int { denialSteps[0] }
 
     public var approvals = ApprovalTable()
-    /// The app and host pairs denied in the last `rememberedDenialSeconds`, kept the way approvals
-    /// are: their new connections are dropped at once (`denied;remembered`), with no event and no
+    /// The app and host pairs denied a while ago (`denialSteps`), kept the way approvals are:
+    /// their new connections are dropped at once (`denied;remembered`), with no event and no
     /// hook. Only an answer adds one, never a timeout or a hook with no answer; an approval of the
     /// pair removes it, and a configuration change or a stop forgets them all (`endAll`).
+    ///
+    /// Timed in awake seconds, unlike everything else here: a denial does not run out while the
+    /// Mac sleeps. A denial that lasts longer fails closed, where an approval must not outlast its
+    /// time asleep, which is why approvals count it since 1.0.2. Up to 1.2.1 denials counted it
+    /// too: on the owner's Mac from 1 to 6 December 2026, 590 of the 609 events that timed out did
+    /// so with the Mac asleep, and a denial of 10 minutes ended during each sleep between two
+    /// short wakes, so the same pair was asked about again at every wake. Whoever reads this
+    /// table passes `awakeSeconds()` as its `now`.
     public var denials = ApprovalTable()
+    /// Which step each pair's last denial took, for the next one.
+    public private(set) var ladder = DenialLadder()
     public var pending: PendingTable<Flow>
 
     public init(pending: PendingTable<Flow> = PendingTable()) {
@@ -504,8 +605,13 @@ public struct AskState<Flow> {
     /// approve adds the approval, replaces a remembered denial, and releases the paused flows for
     /// that app and host on every port; a flow whose address did not match its host is dropped
     /// instead. deny drops them, removes an approval for that app and host, if there is one, and
-    /// remembers the denial for `rememberedDenialSeconds`. A denial of one script removes that
-    /// script's approval and an approval of every script, since both let the script through.
+    /// remembers the denial for the step it is on (`DenialLadder`): 10 minutes the first time,
+    /// longer each time the pair is denied again, until an approval starts it over. A denial of
+    /// one script removes that script's approval and an approval of every script, since both let
+    /// the script through.
+    ///
+    /// `now` times the approval and the token; `awake`, which stops while the Mac sleeps, times
+    /// the denial (`denials`).
     ///
     /// An answer with a token covers the script its event named (ScriptScope), which only the
     /// extension knows; a person's covers the script the request names, or, with none, every one.
@@ -515,7 +621,8 @@ public struct AskState<Flow> {
     /// configuration that another replaced adds no approval and no denial under the new one. A
     /// change ends the events before it, so only an answer that arrives while it is being
     /// installed finds one. A person's answer is not an event's, and is not checked.
-    public mutating func answer(_ request: AnswerRequest, now: TimeInterval, installed: UInt64? = nil) -> Outcome {
+    public mutating func answer(_ request: AnswerRequest, now: TimeInterval, awake: TimeInterval,
+                                installed: UInt64? = nil) -> Outcome {
         guard let identity = request.identity, isNormalDestination(request.host) else {
             return refused("invalid_request", "the request does not name one app and one host")
         }
@@ -545,6 +652,8 @@ public struct AskState<Flow> {
         case .approve:
             let expires = approvals.add(key, seconds: request.seconds ?? 0, now: now)
             let replaced = denials.removeCovered(by: key)
+            // Approved once, the pair's next denial is a first one again.
+            ladder.forget(coveredBy: key)
             entries = pending.resolve(key)
             for entry in entries {
                 for paused in entry.flows {
@@ -562,16 +671,20 @@ public struct AskState<Flow> {
             // on passing for as long as that approval lasted, and the answer still said "Denied".
             // The app's other scripts are asked about again.
             if key.scope != .any, approvals.remove(ApprovalKey(identity: key.identity, host: key.host)) { revoked = true }
-            // A denial of every script takes the place of each script's, which ends no later.
-            if key.scope == .any { denials.removeCovered(by: key) }
-            let remembered = denials.add(key, seconds: Self.rememberedDenialSeconds, now: now)
+            let step = ladder.step(for: key, awake: awake)
+            let remembered = denials.add(key, seconds: Self.denialSteps[step], now: awake)
+            ladder.record(key, step: step, ends: remembered, awake: awake)
+            // A denial of every script takes the place of each script's that ends no later. One
+            // that lasts longer stays: a script denied again and again is not asked about sooner
+            // because every script was denied once.
+            if key.scope == .any { denials.removeScripts(of: key, endingBy: remembered) }
             entries = pending.resolve(key)
             for entry in entries {
                 for paused in entry.flows {
                     released.append(Release(flow: paused.flow, allow: false, reason: "denied", eventID: entry.event.id))
                 }
             }
-            message = "Denied \(identity.name) → \(request.host)\(Self.describe(key.scope)) for \(Describe.left(Int((remembered - now).rounded())))"
+            message = "Denied \(identity.name) → \(request.host)\(Self.describe(key.scope)) for \(Describe.left(Int((remembered - awake).rounded())))"
                 + (revoked ? ", removing its approval" : "")
         }
         let verdict: Verdict = request.kind == .approve ? .approved : .denied
@@ -597,9 +710,11 @@ public struct AskState<Flow> {
     /// event that times out is not remembered as a denial. `timedOut` lists only the events that
     /// ended. An event found more than `lateSeconds` past its deadline drops its flows as
     /// `timeout;asleep`, so the log tells a wait the Mac slept through from one nobody answered.
-    public mutating func expire(now: TimeInterval) -> (released: [Release<Flow>], timedOut: [String]) {
+    /// The denials end by `awake`, everything else by `now`.
+    public mutating func expire(now: TimeInterval, awake: TimeInterval) -> (released: [Release<Flow>], timedOut: [String]) {
         approvals.expire(now: now)
-        denials.expire(now: now)
+        denials.expire(now: awake)
+        ladder.expire(awake: awake)
         let entries = pending.expire(now: now)
         var released = entries.flatMap { entry in
             let reason = now - entry.deadline > Self.lateSeconds ? "timeout;asleep" : "timeout"
@@ -621,9 +736,11 @@ public struct AskState<Flow> {
     }
 
     /// A configuration change or a stop: removes and returns every pending event, and forgets
-    /// the denials, which belong to the configuration they were given under. Approvals stay.
+    /// the denials, which belong to the configuration they were given under, with the steps they
+    /// had climbed. Approvals stay.
     public mutating func endAll() -> [PendingEntry<Flow>] {
         denials.removeAll()
+        ladder.removeAll()
         return pending.removeAll()
     }
 

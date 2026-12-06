@@ -22,8 +22,10 @@
 // configuration decides each one again, lets go what it allows outright and drops the rest
 // (FilterPolicy.afterChange). A flow decided with the configuration from before a change neither
 // starts to wait nor is let through by an answer after it, and each event carries the generation
-// it was raised under. A deny is remembered for 10 minutes (AskState.denials): the app's new
-// connections to that host are dropped with no event, until an approval or a configuration change.
+// it was raised under. A deny is remembered for 10 minutes, and longer each time the same app and
+// host are denied again (AskState.denials, DenialLadder): the app's new connections to that host
+// are dropped with no event, until an approval or a configuration change. That time is counted
+// only while the Mac is awake.
 //
 // Names from DNS answers, also compiled only: in ask and block-all the system resolver's port-53
 // flows are filtered in both directions instead of allowed outright. DNSFlowTable reads the
@@ -160,6 +162,8 @@ final class FilterDataProvider: NEFilterDataProvider, FilterServiceHandler {
 
     /// Counts sleep (see continuousSeconds), so an approval ends on time across sleep.
     private static var now: TimeInterval { continuousSeconds() }
+    /// Stops during sleep (see awakeSeconds): the remembered denials' clock, and only theirs.
+    private static var awake: TimeInterval { awakeSeconds() }
 
     override func startFilter(completionHandler: @escaping (Error?) -> Void) {
         let identifier = UUID()
@@ -521,7 +525,9 @@ final class FilterDataProvider: NEFilterDataProvider, FilterServiceHandler {
     /// For a flow of `scope`: an interpreter's approvals and denials count only for their script.
     private func context(now: TimeInterval, scope: ScriptScope,
                          resolved: (host: String, answers: Set<BlackiceCore.IPAddress>)? = nil) -> PolicyContext {
-        PolicyContext(
+        // The denials are on their own clock.
+        let awake = Self.awake
+        return PolicyContext(
             approved: { [approvals = ask.approvals] identity, host in
                 approvals.covers(identity, host: host, scope: scope, now: now)
             },
@@ -532,7 +538,7 @@ final class FilterDataProvider: NEFilterDataProvider, FilterServiceHandler {
                 return addresses.checkOrRefresh(host: host, address: address)
             },
             denied: { [denials = ask.denials] identity, host in
-                denials.covers(identity, host: host, scope: scope, now: now)
+                denials.covers(identity, host: host, scope: scope, now: awake)
             })
     }
 
@@ -788,18 +794,18 @@ final class FilterDataProvider: NEFilterDataProvider, FilterServiceHandler {
     }
 
     func pendingReply() -> PendingReply {
-        let now = Self.now
+        let now = Self.now, awake = Self.awake
         // Read before the ask lock, so the two locks are never held together here.
         let running = runs.summaries()
         askLock.lock(); defer { askLock.unlock() }
         return PendingReply(events: ask.pending.summaries(now: now), approvals: ask.approvals.summaries(now: now),
-                            denials: ask.denials.summaries(now: now), runs: running)
+                            denials: ask.denials.summaries(now: awake), runs: running)
     }
 
     func answer(_ request: AnswerRequest) -> AnswerReply {
         askLock.lock()
         // No configuration is none an event was raised under: 0 matches no event's generation.
-        let outcome = ask.answer(request, now: Self.now, installed: snapshots.read()?.generation ?? 0)
+        let outcome = ask.answer(request, now: Self.now, awake: Self.awake, installed: snapshots.read()?.generation ?? 0)
         askLock.unlock()
         // Right away, so a revoked approval does not come back after a crash.
         lifecycle.async { [weak self] in self?.saveApprovals() }
@@ -844,7 +850,7 @@ final class FilterDataProvider: NEFilterDataProvider, FilterServiceHandler {
             let now = Self.now
             self.endHeld(matching: { $0.deadline.passed(now: now) }) { .drop(reason: $0.deadline.reason) }
             self.askLock.lock()
-            let (released, timedOut) = self.ask.expire(now: now)
+            let (released, timedOut) = self.ask.expire(now: now, awake: Self.awake)
             let overdue = self.repeated.due(now: now)
             let unlogged = self.repeated.takeUnlogged()
             let unresolved = self.lookups.expire(now: now)

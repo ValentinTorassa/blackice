@@ -364,7 +364,8 @@ public struct PendingReply: CheckedMessage, Equatable {
     public let version: Int
     public let events: [PendingSummary]
     public let approvals: [ApprovalSummary]
-    /// The app and host pairs denied a moment ago, whose connections are dropped without asking.
+    /// The app and host pairs whose denial is still remembered, whose connections are dropped
+    /// without asking, each with the time awake it has left.
     public let denials: [ApprovalSummary]
     /// The configuration the extension decides with now; nil when it holds none.
     public let active: ActiveConfiguration?
