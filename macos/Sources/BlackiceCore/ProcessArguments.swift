@@ -11,6 +11,16 @@ import Foundation
 // answer covers (ScriptScope). Only the script is taken, never the other arguments, which can hold
 // tokens. A process that wrote a title over its arguments has no script left to read: the first
 // words of its title are shown in the script's place, and trusted as little.
+//
+// An interpreter that is given no script file has none to name, and its arguments are then the
+// program's own: code after `-c` or `-e`, also inside a group of letters (`bash -lc`,
+// `python3 -uc`, `node -pe`, `perl -ne`), and a script read from standard input (`python3 - ARG`,
+// `sh -s ARG`). Up to 1.2.1 only an option written alone was told apart, so the code of a group
+// and the first argument after a lone `-` were taken for the script. On the Mac on 30 November and
+// 4 December 2026 a python that read its script from standard input had its first argument in 12
+// events as the script: a date in eight and a JSON document in four, which went to the agent and
+// into the event log, and the agent denied them, since that was not the script the owner's notes
+// name. The same read took any path after the `-` for the script (`python3 - /usr/local/bin/tool`).
 public enum ProcessArguments {
     /// What an interpreter's command line names.
     public struct Named: Equatable, Sendable {
@@ -156,8 +166,14 @@ public enum ProcessArguments {
     }
 
     /// The script in an interpreter's argv: the first argument that is not an option, after the
-    /// options that take a value. nil for code given inline (`-c`, `-e`), for none at all, and
-    /// for a command line the process wrote over (`rewritten`).
+    /// options that take a value. nil for code given inline (`-c`, `-e`), for a script read from
+    /// standard input (a lone `-`, a shell's `-s`), for none at all, and for a command line the
+    /// process wrote over (`rewritten`).
+    ///
+    /// Options are read as the interpreter reads them (`Family.option`): the letters after one
+    /// dash are each an option, and one that takes a value takes the rest of its word or, with
+    /// nothing left, the next argument. A letter the interpreter does not have leaves no script
+    /// named, rather than a guess at where the options end.
     static func script(_ arguments: [String]) -> String? {
         guard let program = arguments.first, !rewritten(arguments) else { return nil }
         let name = (program.split(separator: "/").last.map(String.init) ?? program).lowercased()
@@ -167,19 +183,33 @@ public enum ProcessArguments {
         while index < arguments.count {
             let argument = arguments[index]
             index += 1
-            if argument == "--" { return index < arguments.count ? named(arguments[index]) : nil }
+            // A shell reads a lone `-` as it reads `--` (POSIX sh, bash, zsh): the script is next.
+            if argument == "--" || (argument == "-" && family == .shell) {
+                return index < arguments.count ? named(arguments[index]) : nil
+            }
+            // Any other interpreter reads its script from standard input then, and what follows
+            // are that script's arguments.
+            if argument == "-" { return nil }
             if argument.hasPrefix("-") || (family == .shell && argument.hasPrefix("+")) {
-                if family.inline.contains(argument) { return nil }
-                if family == .python, argument == "-m" {
-                    return index < arguments.count ? named(arguments[index]).map { "-m " + $0 } : nil
+                switch family.option(argument) {
+                case .inline, .standardInput, .unknown:
+                    return nil
+                case .module(let attached):
+                    let module = attached ?? (index < arguments.count ? arguments[index] : nil)
+                    return module.flatMap(named).map { "-m " + $0 }
+                case .flag(let takesNext):
+                    if takesNext { index += 1 }
                 }
-                if family.takesValue.contains(argument) { index += 1 }
                 continue
             }
-            // `bun run x.ts`, `deno run x.ts`: the command comes before the script.
-            if family == .runner, !skippedCommand, family.commands.contains(argument) {
-                skippedCommand = true
-                continue
+            if family == .runner, !skippedCommand {
+                // `deno eval CODE`: the code follows on the command line.
+                if family.inlineCommands.contains(argument) { return nil }
+                // `bun run x.ts`, `deno run x.ts`: the command comes before the script.
+                if family.commands.contains(argument) {
+                    skippedCommand = true
+                    continue
+                }
             }
             return named(argument)
         }
@@ -195,6 +225,41 @@ public enum ProcessArguments {
         guard !blank(argument) else { return nil }
         if let equals = argument.firstIndex(of: "="), !argument[..<equals].contains("/") { return nil }
         return argument
+    }
+
+    /// What one option word of a command line is.
+    enum Option: Equatable {
+        /// An option; `takesNext` when its value is the next argument.
+        case flag(takesNext: Bool)
+        /// The code follows on the command line: there is no script to name.
+        case inline
+        /// The script comes on standard input.
+        case standardInput
+        /// python's `-m`: the module, when it is in the same word (`-mpip`).
+        case module(String?)
+        /// A letter the interpreter does not have.
+        case unknown
+    }
+
+    /// The letters an interpreter takes after one dash.
+    struct Letters {
+        /// Options with no value. nil: any letter that is none of the others, for the shells,
+        /// whose letters differ from one shell to the next.
+        var flags: Set<Character>?
+        /// Options whose value is the rest of the word, or the next argument when nothing is left.
+        var value: Set<Character> = []
+        /// Options whose value, when they have one, is the rest of the word and never the next
+        /// argument: perl's `-i.bak` and `-Mstrict`, and what follows a `:` (ruby's `-W:deprecated`).
+        var attached: Set<Character> = []
+        /// Options whose value is the digits right after them, and the letters go on after those:
+        /// perl's `-l` and `-0` (`-lne`, `-0777ne`), ruby's `-W2`.
+        var numbered: Set<Character> = []
+        /// Options whose code follows on the command line.
+        var inline: Set<Character> = []
+        /// Options that read the script from standard input.
+        var standardInput: Set<Character> = []
+        /// python's `-m`.
+        var module: Character?
     }
 
     /// The options that matter, by interpreter.
@@ -215,7 +280,8 @@ public enum ProcessArguments {
             }
         }
 
-        /// Options whose code follows on the command line: there is no script to name.
+        /// Options, written whole, whose code follows on the command line: there is no script to
+        /// name.
         var inline: Set<String> {
             switch self {
             case .python: ["-c"]
@@ -228,22 +294,83 @@ public enum ProcessArguments {
             }
         }
 
-        /// Options that take the next argument as their value.
+        /// Options, written whole, that take the next argument as their value. node's `-c` checks
+        /// a script and takes no value; bun's and deno's names a configuration file. perl's `-M`
+        /// and `-m` take their module in the same word only.
         var takesValue: Set<String> {
             switch self {
             case .python: ["-W", "-X", "--check-hash-based-pycs"]
-            case .node, .runner: ["-r", "--require", "--import", "--loader", "--experimental-loader", "-C",
-                                  "--conditions", "--input-type", "--title", "--env-file", "--config", "-c"]
+            case .node: ["-r", "--require", "--import", "--loader", "--experimental-loader", "-C",
+                         "--conditions", "--input-type", "--title", "--env-file", "--config"]
+            case .runner: ["-r", "--require", "--import", "--loader", "--experimental-loader", "-C",
+                           "--conditions", "--input-type", "--title", "--env-file", "--config", "-c"]
             case .ruby: ["-I", "-r", "-C", "-E"]
-            case .perl: ["-I", "-M", "-m"]
+            case .perl: ["-I"]
             case .shell: ["-o", "+o", "-O", "+O", "--rcfile", "--init-file"]
             case .osascript: ["-l", "-s"]
             case .other: []
             }
         }
 
+        /// The letters this interpreter takes after one dash, from its manual. nil where a word is
+        /// only looked up whole, as before 1.2.2: bun and deno, whose options differ by command,
+        /// and the interpreters with no table of their own.
+        var letters: Letters? {
+            switch self {
+            case .python:
+                Letters(flags: Set("bBdEhiIOPqRsSuvVx?"), value: Set("WX"), inline: ["c"], module: "m")
+            case .node:
+                Letters(flags: Set("chiv"), value: Set("rC"), inline: Set("ep"))
+            case .ruby:
+                Letters(flags: Set("acdhlnpsSUvwy"), value: Set("CEIrX"), attached: Set("FiKx:"), numbered: Set("0TW"),
+                        inline: ["e"])
+            case .perl:
+                Letters(flags: Set("acdfghnpsStTuUvwWX"), value: ["I"], attached: Set("CDFimMVx:="), numbered: Set("0l"),
+                        inline: Set("eE"))
+            case .shell:
+                Letters(flags: nil, value: Set("oO"), inline: ["c"], standardInput: ["s"])
+            case .osascript:
+                Letters(flags: ["i"], value: Set("ls"), inline: ["e"])
+            case .runner, .other:
+                nil
+            }
+        }
+
+        /// What `argument`, a word that starts with `-` (or `+`, for a shell), is. A long option
+        /// and a word in `inline` or `takesValue` are read whole (`--eval`, `--eval=CODE`,
+        /// `--require`). Any other word is a group of letters, read one by one until one of them
+        /// takes the rest: `-uc` is `-u` and `-c`, `-Wignore` is `-W` with its value, `-euo` takes
+        /// the next argument for its `-o`, and perl's `-lne` is `-l`, `-n` and `-e`.
+        func option(_ argument: String) -> Option {
+            if inline.contains(argument) { return .inline }
+            if takesValue.contains(argument) { return .flag(takesNext: true) }
+            if argument.hasPrefix("--") {
+                if let equals = argument.firstIndex(of: "="), inline.contains(String(argument[..<equals])) { return .inline }
+                return .flag(takesNext: false)
+            }
+            guard let letters else { return .flag(takesNext: false) }
+            var rest = argument.dropFirst()
+            while let letter = rest.first {
+                rest = rest.dropFirst()
+                if letters.inline.contains(letter) { return .inline }
+                if letters.standardInput.contains(letter) { return .standardInput }
+                if letters.module == letter { return .module(rest.isEmpty ? nil : String(rest)) }
+                if letters.value.contains(letter) { return .flag(takesNext: rest.isEmpty) }
+                if letters.attached.contains(letter) { return .flag(takesNext: false) }
+                if letters.numbered.contains(letter) {
+                    rest = rest.drop { $0.isASCII && $0.isNumber }
+                    continue
+                }
+                if let flags = letters.flags, !flags.contains(letter) { return .unknown }
+            }
+            return .flag(takesNext: false)
+        }
+
         /// `bun` and `deno` commands that run a script.
         var commands: Set<String> { ["run", "x", "test"] }
+
+        /// `deno eval`, whose code follows on the command line.
+        var inlineCommands: Set<String> { ["eval"] }
     }
 
     /// The process's current folder, to make a relative script absolute.

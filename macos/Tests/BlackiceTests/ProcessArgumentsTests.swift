@@ -55,6 +55,122 @@ struct ProcessArgumentsTests {
         }
     }
 
+    /// A script read from standard input has no file to name, and what follows the `-` are its
+    /// own arguments. Up to 1.2.1 the first of them was taken for the script: on the Mac a date
+    /// and a JSON document reached the agent and the event log that way.
+    @Test func aScriptOnStandardInputNamesNoScript() {
+        let cases: [([String], String?)] = [
+            (["python3.14", "-", #"{"account":"x","ids":[1,2]}"#], nil),
+            (["python3", "-", "/opt/homebrew/bin/aws"], nil),
+            (["python3", "-u", "-", "2026-11-30T15:29:43-03:00"], nil),
+            (["python3", "-"], nil),
+            (["node", "-", "x.js"], nil),
+            (["ruby", "-", "x"], nil),
+            (["perl", "-", "x"], nil),
+            (["osascript", "-", "x"], nil),
+            (["lua", "-", "x"], nil),
+            // A shell's `-s`, alone or among other letters.
+            (["bash", "-s", "foo"], nil),
+            (["bash", "-s", "--", "/opt/homebrew/bin/aws"], nil),
+            (["/bin/sh", "-es", "foo"], nil),
+            (["zsh", "-s"], nil),
+            // A shell reads a lone `-` as `--`: the script is the next argument.
+            (["sh", "-", "deploy.sh", "prod"], "deploy.sh"),
+            (["bash", "-", "/opt/tool/run.sh"], "/opt/tool/run.sh"),
+            (["sh", "-"], nil),
+            // osascript's `-s` takes flags and is no script from standard input.
+            (["osascript", "-s", "h", "tool.scpt"], "tool.scpt"),
+        ]
+        for (arguments, script) in cases {
+            #expect(ProcessArguments.script(arguments) == script, "\(arguments)")
+        }
+    }
+
+    /// The letters after one dash are each an option. Up to 1.2.1 a group was looked up whole, so
+    /// `-lc` was not `-c`, and the code after it was taken for the script.
+    @Test func lettersAfterOneDashAreReadOneByOne() {
+        let cases: [([String], String?)] = [
+            // Code in a group: no script.
+            (["bash", "-lc", "curl example.com"], nil),
+            (["sh", "-ec", "exec 3<>/dev/tcp/h/80"], nil),
+            (["zsh", "-ilc", "tool"], nil),
+            (["python3", "-uc", "import os", "x"], nil),
+            (["python3", "-Ic", "import socket"], nil),
+            (["python3", "-cimport os"], nil),
+            (["node", "-pe", "fetch('https://x')"], nil),
+            (["node", "--eval=fetch('x')"], nil),
+            (["perl", "-ne", "print", "file"], nil),
+            (["perl", "-lne", "print", "file"], nil),
+            (["perl", "-0777ne", "print", "file"], nil),
+            (["perl", "-de", "0"], nil),
+            (["perl", "-i.bak", "-pe", "s/a/b/", "file"], nil),
+            (["ruby", "-ne", "puts $_", "file"], nil),
+            (["ruby", "-W0e", "puts 1"], nil),
+            (["osascript", "-e", "return 1"], nil),
+            (["deno", "eval", "fetch('x')"], nil),
+            // Flags in a group, then the script.
+            (["python3", "-uB", "tool.py", "--token", "x"], "tool.py"),
+            (["python3", "-sE", "/usr/local/bin/tool"], "/usr/local/bin/tool"),
+            (["python3", "-OO", "tool.py"], "tool.py"),
+            (["python3", "-i", "tool.py"], "tool.py"),
+            (["bash", "-eu", "deploy.sh"], "deploy.sh"),
+            (["bash", "-euo", "pipefail", "deploy.sh"], "deploy.sh"),
+            (["bash", "+x", "deploy.sh"], "deploy.sh"),
+            (["perl", "-w", "tool.pl"], "tool.pl"),
+            (["perl", "-wT", "tool.pl"], "tool.pl"),
+            (["perl", "-l", "tool.pl"], "tool.pl"),
+            (["ruby", "-w", "bin/tool"], "bin/tool"),
+            (["ruby", "-W2", "bin/tool"], "bin/tool"),
+            (["node", "-c", "tool.js"], "tool.js"),
+            // A value in the same word, or in the next argument when the word ends there.
+            (["python3", "-Wignore", "tool.py"], "tool.py"),
+            (["python3", "-Xdev", "tool.py"], "tool.py"),
+            (["python3", "-uW", "ignore", "tool.py"], "tool.py"),
+            (["python3", "-mpip", "install"], "-m pip"),
+            (["python3", "-Im", "pip", "install"], "-m pip"),
+            (["python3", "-Im", "TOKEN=secret"], nil),
+            (["node", "-r", "/opt/hook.js", "tool.js"], "tool.js"),
+            (["node", "-r/opt/hook.js", "tool.js"], "tool.js"),
+            (["ruby", "-Ilib", "bin/tool"], "bin/tool"),
+            (["ruby", "-rjson", "bin/tool"], "bin/tool"),
+            (["perl", "-Ilib", "tool.pl"], "tool.pl"),
+            (["perl", "-I", "lib", "tool.pl"], "tool.pl"),
+            (["perl", "-Mstrict", "tool.pl"], "tool.pl"),
+            (["perl", "-MList::Util=sum", "tool.pl"], "tool.pl"),
+            (["osascript", "-l", "JavaScript", "tool.js"], "tool.js"),
+            // A letter the interpreter does not have: nothing is named, rather than guessed.
+            (["python3", "-Z", "tool.py"], nil),
+            (["python3", "-uZ", "tool.py"], nil),
+            (["node", "-Z", "tool.js"], nil),
+            (["perl", "-Z", "tool.pl"], nil),
+            // bun and deno are read as before: their options differ by command.
+            (["deno", "run", "-A", "main.ts"], "main.ts"),
+            (["bun", "-e", "fetch('x')"], nil),
+        ]
+        for (arguments, script) in cases {
+            #expect(ProcessArguments.script(arguments) == script, "\(arguments)")
+        }
+    }
+
+    /// A real interpreter reading its script from standard input: Apple's sh with `-s`, asked by
+    /// its audit token. Its arguments are the script's own, and none of them is in the event.
+    @Test func aRunningInterpreterOnStandardInputHasNoScript() throws {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = ["-s", "--", #"{"account":"x"}"#, "s3cr3t"]
+        let input = Pipe()
+        process.standardInput = input
+        try process.run()
+        defer { if process.isRunning { process.terminate() } }
+        let token = try #require(auditToken(of: process.processIdentifier))
+        // The command line was read: nothing is named because of what it says.
+        let arguments = try #require(ProcessArguments.arguments(pid: process.processIdentifier))
+        #expect(arguments.dropFirst() == ["-s", "--", #"{"account":"x"}"#, "s3cr3t"])
+        #expect(ProcessArguments.named(auditToken: token) == ProcessArguments.Named())
+        input.fileHandleForWriting.closeFile()
+        process.waitUntilExit()
+    }
+
     /// A real interpreter: Apple's sh running a script from a folder, asked by its audit token.
     /// The script comes back absolute, and once the process is gone nothing does.
     @Test func readsARunningInterpretersScript() throws {
