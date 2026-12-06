@@ -220,12 +220,12 @@ When the hook exits with status 0 before the deadline, the daemon reads its last
 
 | Line | Answer |
 | --- | --- |
-| `deny` | Drop the waiting connections, and for 10 minutes the app's new ones to that host. |
+| `deny` | Drop the waiting connections, and for a while the app's new ones to that host: 10 minutes, and longer each time it is denied again. |
 | `approve <N>m` | Approve for N minutes, from 1 to 1440. |
 | `approve <N>h` | Approve for N hours, from 1 to 24. |
 
 The answer is for the event's app and host, never for anything the hook prints. Anything else is no answer, and the connection is dropped at its deadline: a line such as `approve 1h.` or `**deny**`, more than 64 KiB on stdout, an exit status other than 0, or a hook still running at the deadline.
 
-A deny is remembered for 10 minutes, whoever gave it: the app's new connections to that host are dropped at once, with no hook. A rule still allows what it names, and an approval replaces the denial. No answer in time is not remembered.
+A deny is remembered, whoever gave it: the app's new connections to that host are dropped at once, with no hook. The first lasts 10 minutes. A deny of the same app and host while that one runs, or within a day after it ended, lasts 1 hour, the next one 6 hours, and from then on 24 hours, so an app that keeps trying a host you keep refusing is asked about less and less, and once a day in the end. The time counts only while the Mac is awake: a denial does not run out during sleep. A rule still allows what it names. An approval replaces the denial and starts the count over, and `blackice pending` lists each denial with the command that approves it. A new configuration (`blackice start`, `blackice mode`) or a restart of the Mac forgets them all. No answer in time is not remembered.
 
 The event log, `~/Library/Logs/blackice/events.jsonl`, records each `hook_answer`, or `hook_no_answer` with the reason. Of an unrecognized line it keeps only the first 24 characters, and nothing else of a hook's output.

@@ -11,8 +11,9 @@ import Foundation
 //   does, with no host or address check, and an address or CIDR entry allows the addresses it
 //   holds, by address;
 // - ask allows what block-all allows, plus what a current approval names (with the same address
-//   check), and pauses the rest to ask, but drops an app and host denied in the last 10 minutes
-//   (`denied;remembered`) instead of asking again. Ad hoc signed code has no signing identity,
+//   check), and pauses the rest to ask, but drops an app and host whose denial is still
+//   remembered (`denied;remembered`: 10 minutes after a first denial, up to 24 hours once they
+//   were denied again and again) instead of asking again. Ad hoc signed code has no signing identity,
 //   so it is named by its cdhash: in ask mode always, in block-all when a cdhash rule names it.
 //   A cdhash rule never counts for an interpreter (Interpreters): its flows are decided as if
 //   the rule were not there, with `;interpreter` after the reason. A TCP flow with no name at
@@ -162,8 +163,8 @@ public struct PolicyContext {
     /// as `mismatch` does, and the drop's reason says so: it comes with the check that decided,
     /// from one read of the host's answers.
     public let address: (String, IPAddress?) -> AddressCheck
-    /// Whether this app and host were denied a moment ago (AskState.denials). Only ask mode asks,
-    /// so only ask mode looks: such a flow is dropped instead of asked about.
+    /// Whether a denial of this app and host is still remembered (AskState.denials). Only ask
+    /// mode asks, so only ask mode looks: such a flow is dropped instead of asked about.
     public let denied: (AppIdentity, String) -> Bool
 
     public init(approved: @escaping (AppIdentity, String) -> Bool,
@@ -196,8 +197,8 @@ public enum FilterPolicy {
     /// flow is dropped with `hold_expired` and its event stays open until the deadline, so an
     /// approval covers the app's next try.
     public static let connectedHoldSeconds: TimeInterval = 8
-    /// Ask mode's reason for a flow whose app and host were denied a moment ago: dropped with no
-    /// event, where it would have been asked about.
+    /// Ask mode's reason for a flow whose app and host were denied and the denial is still
+    /// remembered: dropped with no event, where it would have been asked about.
     public static let rememberedDenial = "denied;remembered"
 
     /// The verdict for a new flow. With no configuration installed, nothing passes.
@@ -550,8 +551,8 @@ public enum FilterPolicy {
         let approved = ask && context.approved(identity, host)
         // Block-all with no rule or service by name: nothing to check.
         if !ask && line == nil && !service { return .drop(reason: "no_rule") }
-        // Ask mode, a pair denied a moment ago that nothing else covers: dropped now, with no
-        // lookup and no event.
+        // Ask mode, a pair whose denial is still remembered and that nothing else covers: dropped
+        // now, with no lookup and no event.
         if ask && line == nil && !service && !approved && context.denied(identity, host) {
             return .drop(reason: rememberedDenial)
         }

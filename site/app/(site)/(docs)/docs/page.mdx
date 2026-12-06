@@ -20,7 +20,7 @@ In any mode, `blackice run --log -- COMMAND` logs what one command, and every pr
 
 <FigAsk n={1} />
 
-Rules, the built-in list of macOS services and current approvals are checked first, so only new destinations wait. You answer with `blackice approve` or `blackice deny`, or from the menu bar, with Touch ID. An agent answers through a hook: the daemon runs it and reads its last line, `approve 1h` or `deny`. An approval covers one app and one host, and expires. A deny is remembered for 10 minutes.
+Rules, the built-in list of macOS services and current approvals are checked first, so only new destinations wait. You answer with `blackice approve` or `blackice deny`, or from the menu bar, with Touch ID. An agent answers through a hook: the daemon runs it and reads its last line, `approve 1h` or `deny`. An approval covers one app and one host, and expires. A deny is remembered for 10 minutes, and longer each time the same app and host are denied again.
 
 ## The parts
 

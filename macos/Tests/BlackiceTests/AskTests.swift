@@ -562,10 +562,11 @@ struct AskStateTests {
         // Only that app and that host.
         #expect(!ask.denials.covers(ApprovalKey(identity: tool, host: "other.example.com"), now: 3))
         #expect(!ask.denials.covers(ApprovalKey(identity: other, host: "example.com"), now: 3))
-        // A person's deny (Touch ID) starts the 10 minutes again.
+        // A person's deny (Touch ID) while it runs is the pair's second: an hour from then
+        // (DenialLadderTests has the steps).
         _ = ask.answer(request(.deny), now: 300)
-        #expect(ask.denials.covers(key, now: 899))
-        _ = ask.expire(now: 900)
+        #expect(ask.denials.covers(key, now: 3899))
+        _ = ask.expire(now: 3900)
         #expect(ask.denials.count == 0)
     }
 

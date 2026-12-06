@@ -121,7 +121,7 @@ After editing `blackice.toml`, run `blackice start` again to load it (Touch ID).
 - `blackice status`: the mode, who answers and what waits.
 - `blackice mode ask`, `blackice mode block-all`, `blackice mode accept-all`: switch the mode (Touch ID).
 - `blackice pending`: what waits, each with the `blackice approve` line that lets it through, then the approvals and the
-  denials of the last 10 minutes.
+  denials still remembered.
 - `blackice approve --app ID --host HOST --for 1h` and `blackice deny --app ID --host HOST`: answer (Touch ID).
 - `blackice report`: what the filter dropped in the last hour, by reason and app. In accept-all it also lists what ask
   mode would have held: give those apps rules before you switch to ask.

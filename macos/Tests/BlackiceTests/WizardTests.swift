@@ -558,7 +558,7 @@ struct ReportTests {
             "  timeout    60 s",
             "  daemon     not running, so no hook runs: blackice agent install",
         ])
-        // A denial remembered a moment ago drops the app's connections with no event: status says so.
+        // A denial still remembered drops the app's connections with no event: status says so.
         let denied = PendingReply(events: [], approvals: [],
                                   denials: [ApprovalSummary(app: tool, host: "example.com", secondsLeft: 540),
                                             ApprovalSummary(app: tool, host: "pypi.org", secondsLeft: 60)])
@@ -568,7 +568,7 @@ struct ReportTests {
                 "blackice is on in ask mode",
                 "  answers    your hooks",
                 "  waiting    nothing",
-                "  denied     2 apps and hosts a moment ago, dropped without asking: blackice pending",
+                "  denied     2 apps and hosts, dropped without asking: blackice pending",
                 "  rules      1",
             ])
         let unreachable = CLI.statusLines(StatusReport(filter: .on(try snapshot(.ask, withHook)), daemonRunning: true, pending: nil))

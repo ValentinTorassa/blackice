@@ -203,7 +203,7 @@ extension CLI {
             // Dropped with no event, so they never show as waiting.
             if !pending.denials.isEmpty {
                 row("denied", Describe.count(pending.denials.count, "app and host", "apps and hosts") +
-                    " a moment ago, dropped without asking: blackice pending")
+                    ", dropped without asking: blackice pending")
             }
             // In any mode: the person's own `blackice run --log` runs, and how to follow each log.
             for run in pending.runs where run.uid == uid { row("logging", runLine(run, now: now, timeZone: timeZone)) }

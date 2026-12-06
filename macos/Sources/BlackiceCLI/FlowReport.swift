@@ -218,7 +218,7 @@ public struct FlowReport: Equatable, Sendable {
         "timeout;asleep": "the Mac slept through the wait",
         "hold_expired": "held past macOS's limit while asking",
         "denied": "denied",
-        "denied;remembered": "denied a moment ago",
+        "denied;remembered": "denied before, not asked again",
         "approved;address_mismatch": "approved, but to an address not the host's",
         "no_rule": "no rule",
         "tls_unparsed": "hello not readable as TLS",

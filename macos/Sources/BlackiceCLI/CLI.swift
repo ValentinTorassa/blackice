@@ -198,6 +198,8 @@ public enum CLI {
         "deny": ["Usage: blackice deny --app ID [--team TEAM] --host HOST [--script PATH]",
                  "       blackice deny --all", "",
                  "Refuses one app one host, and drops its waiting connections (Touch ID).",
+                 "Its new connections there are then dropped without asking: for 10 minutes,",
+                 "and for 1, 6 and 24 hours when it is denied again; blackice approve ends that.",
                  "--cdhash HEX in place of --app names ad hoc signed code; --script PATH, for",
                  "an interpreter, refuses only that script.",
                  "  --all   forgets every approval instead (Touch ID). What waits keeps waiting,",
@@ -729,9 +731,10 @@ public enum CLI {
         } else if reply.denials.isEmpty {
             lines.append("Nothing waiting.")
         }
-        // An app's connections to a host denied a moment ago are dropped with no event, so nothing
-        // shows as waiting while it fails. They come next, each app's hosts together and then the
-        // command that approves them all.
+        // An app's connections to a host whose denial is still remembered are dropped with no
+        // event, so nothing shows as waiting while it fails. They come next, each app's hosts
+        // together, with the time awake each denial has left, and then the command that approves
+        // them all.
         if !reply.denials.isEmpty {
             if !lines.isEmpty { lines.append("") }
             lines.append(Style.heading("Denied, dropped without asking"))
