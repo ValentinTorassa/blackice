@@ -87,7 +87,7 @@ struct HookEventTests {
             ids.formUnion(cases.compactMap { $0["id"] as? String })
         }
         #expect(Set(names) == Set(ids.map { $0 + ".json" }))
-        #expect(names.count == 51)
+        #expect(names.count == 55)
         for name in names {
             var object = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: folder.appendingPathComponent(name)))
                 as? [String: Any])
