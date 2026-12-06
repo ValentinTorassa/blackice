@@ -31,9 +31,12 @@ public enum Describe {
         return "\(seconds / 3600)h" + (minutes == 0 ? "" : " \(minutes)m")
     }
 
-    /// "accept-all mode, no rules, no hooks"; ask mode adds its timeout.
-    static func overview(mode: Mode, rules: Int, hooks: Int, timeoutSeconds: Int) -> String {
-        var parts = ["\(mode.rawValue) mode", count(rules, "rule"), count(hooks, "hook")]
+    /// "accept-all mode, no rules, no hooks"; ask mode adds its timeout, and [[deny]] rules are
+    /// counted apart when there are any ("ask mode, 2 rules, 1 deny rule, 1 hook, 60 s to answer").
+    static func overview(mode: Mode, rules: Int, denyRules: Int = 0, hooks: Int, timeoutSeconds: Int) -> String {
+        var parts = ["\(mode.rawValue) mode", count(rules, "rule")]
+        if denyRules > 0 { parts.append(count(denyRules, "deny rule")) }
+        parts.append(count(hooks, "hook"))
         if mode == .ask { parts.append("\(timeoutSeconds) s to answer") }
         return parts.joined(separator: ", ")
     }
@@ -84,13 +87,14 @@ public enum Describe {
 extension BlackiceConfig {
     /// "ask mode, 2 rules, 1 hook, 60 s to answer".
     public var overview: String {
-        Describe.overview(mode: mode, rules: allow.count, hooks: activeHooks.count, timeoutSeconds: timeoutSeconds)
+        Describe.overview(mode: mode, rules: allow.count, denyRules: deny.count, hooks: activeHooks.count,
+                          timeoutSeconds: timeoutSeconds)
     }
 }
 
 extension ProviderConfiguration {
     public var overview: String {
-        Describe.overview(mode: mode, rules: config.allow.count, hooks: config.activeHooks.count,
-                          timeoutSeconds: config.timeoutSeconds)
+        Describe.overview(mode: mode, rules: config.allow.count, denyRules: config.deny.count,
+                          hooks: config.activeHooks.count, timeoutSeconds: config.timeoutSeconds)
     }
 }

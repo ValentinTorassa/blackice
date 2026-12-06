@@ -329,7 +329,7 @@ struct ConfigRejectionTests {
         expectError("mode = 'ask'\n[[allow.extra]]", line: 2, containing: "dotted table names")
         expectError("mode = 'ask'\n[[rules]]", line: 2, containing: "unknown table [[rules]]")
         expectError("mode = 'ask'\n[[allow]", line: 2, containing: "expected ']]'")
-        expectError("mode = 'ask'\n[ [allow] ]", line: 2, containing: "expected [agent], [[allow]] or [[hook]]")
+        expectError("mode = 'ask'\n[ [allow] ]", line: 2, containing: "expected [agent], [[allow]], [[deny]] or [[hook]]")
         expectError("mode = { value = 'ask' }", line: 1, containing: "inline tables")
         expectError("mode = \"\"\"ask\"\"\"", line: 1, containing: "multi-line strings")
         expectError("mode = '''ask'''", line: 1, containing: "multi-line strings")

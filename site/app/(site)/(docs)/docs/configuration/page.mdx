@@ -21,6 +21,12 @@ app = "com.example.agent"      # signing identifier
 team = "ABCDE12345"            # Team ID
 hosts = ["api.example.com"]
 
+# Lasting refusals, in ask and block-all. Checked before the rules above.
+[[deny]]
+app = "com.example.agent"
+team = "ABCDE12345"
+hosts = ["telemetry.example.com"]
+
 # Asked about each connection that waits. It answers on its last line of output.
 [[hook]]
 on = "connection"
@@ -115,6 +121,34 @@ hosts = ["100.64.0.0/10", "fd7a:115c:a1e0::/48", "10.0.0.5", "*.tail0abc12.ts.ne
 - An address entry matches a connection to that address, named or not, with no lookup. On port 443 it does not check the server name, so an address many sites share, such as a CDN's, lets the app reach all of them.
 - IPv4 has no leading zeros (`010.0.0.1` is an error). A range has no bits set after its prefix: `10.0.0.0/8`, not `10.0.0.5/8`.
 - `0.0.0.0/0` and `::/0` are errors: write `*`. So are interfaces (`%en0`) and IPv4-mapped addresses (`::ffff:10.0.0.5`).
+
+## Deny rules
+
+A `[[deny]]` rule is a refusal that lasts. In ask and block-all the app's connections to those hosts are dropped at once: no question, no hook, nothing waits. It takes the keys of an `[[allow]]` rule, read with the same checks: `app` and `team`, or `cdhash`, and `hosts` with names, `*.example.com`, addresses, ranges or `*`. A file holds at most 256.
+
+```toml
+[[deny]]
+app = "com.example.editor"
+team = "ABCDE12345"
+hosts = ["telemetry.example.com", "*.analytics.example.net"]
+```
+
+- A deny beats whatever would let the connection through: an `[[allow]]` pattern that also matches (`*.example.com` with `telemetry.example.com` denied), the list of [macOS's own services](#macoss-own-services), and any approval. `blackice approve` for an app and host that a rule denies is refused, and says the rule's line.
+- A name entry is checked against the host the app asked for, the Mac's DNS answers for the address, and on port 443 the TLS server name. An address or range entry is checked against the address the connection goes to.
+- `hosts = ["*"]` refuses the app everything except loopback, which passes before any rule unless `loopback = false`.
+- A `cdhash` deny counts for an interpreter, where an allow never does: it refuses every script that python or node runs.
+- Accept-all allows everything, as its name says; `blackice report` then lists what each deny would drop. In block-all a deny matters only where a rule or the Apple list would let the connection through: the rest is dropped already.
+- The log's reason is `deny_rule_line_N`, with the line of the rule's `[[deny]]`, and `blackice report` counts the drops under each rule.
+
+A denial from `blackice deny` or a hook is remembered only for a while. `blackice deny --save` writes the rule down after denying, and it counts from the next `blackice start`.
+
+Two things are errors, because the file would say two things about one destination: the same `hosts` entry in a `[[deny]]` and an `[[allow]]` for the same app, and a `[[deny]]` with host names for an app that an `[[allow]]` gives `hosts = ["*"]`. A `*` rule lets a connection through before its host is known, so that deny could not be kept; an address or range under `*` can, since the address is known from the start.
+
+<Callout>
+
+**What a deny by name can miss.** An `[[allow]]` address or range entry lets a connection to that address through at once, without reading its TLS server name. When neither the app nor DNS named that connection, a `[[deny]]` by name for the same app never sees it. Deny the address too, or keep the address out of the allow. Inbound connections and the system resolver's DNS are decided before any rule, deny rules included.
+
+</Callout>
 
 ## Loopback
 

@@ -9,6 +9,7 @@ import Foundation
 // at: dotted or quoted keys, other [tables], inline tables, multi-line strings elsewhere,
 // a backslash at the end of a line, floats, dates, other number forms, unknown keys and
 // duplicate keys.
+// A [[deny]] table takes the keys of [[allow]] and is read the same way (`DenyRule`).
 
 public enum Mode: String, CaseIterable, Sendable {
     case acceptAll = "accept-all"
@@ -64,6 +65,49 @@ public struct AllowRule: Equatable, Sendable {
     /// Whether the rule names this code and an address entry holds this address.
     public func matches(_ code: AppIdentity, address: IPAddress) -> Bool {
         names(code) && addresses.contains { $0.contains(address) }
+    }
+}
+
+/// A lasting refusal, written by the owner: this code may not reach these hosts, in ask and
+/// block-all. It is the mirror of an `AllowRule` and is read the same way, entry by entry.
+///
+/// In ask mode a flow it names is dropped at once (`deny_rule_line_N`), with no event, no hook and
+/// no lookup, and it beats whatever else names the flow: an [[allow]] pattern that also matches,
+/// the Apple services table and any approval. In block-all it only matters where a rule or the
+/// table would have let the flow through. Accept-all allows everything, as its name says, and its
+/// dry run of ask mode labels the flow `drop:deny_rule_line_N`.
+///
+/// On the owner's Mac from 1 to 6 December 2026, 178 of the 1,730 questions the agent got were for
+/// pairs it had denied three times or more and never approved (one app's analytics host 121
+/// times), and 107 more were one AI coding tool's telemetry host, denied each time but one. A
+/// denial lasted 10 minutes, and nothing let the owner write one down.
+public struct DenyRule: Equatable, Sendable {
+    /// The code the rule names: a signing identifier and Team ID (`app` and `team`), or the cdhash
+    /// of one ad hoc build (`cdhash`). Unlike an [[allow]] rule, a cdhash rule counts for an
+    /// interpreter too: refusing every script it runs lets nothing through.
+    public let code: AppIdentity
+    /// The host name entries. Empty when `anyHost` is set.
+    public let hosts: [DomainPattern]
+    /// The address and CIDR entries. A flow whose remote address is in one is dropped by that
+    /// address, with or without a host name.
+    public let addresses: [AddressRange]
+    /// `hosts = ["*"]`: the code may reach nothing but what passes before any rule is looked at
+    /// (loopback, unless blackice.toml turns that off).
+    public let anyHost: Bool
+    /// Line of the rule's [[deny]] header.
+    public let line: Int
+
+    public func names(_ code: AppIdentity) -> Bool { self.code == code }
+
+    /// Whether the rule names this code and this host, by a host name entry or as any host.
+    /// `host` must already be normalized.
+    public func matches(_ code: AppIdentity, host: String) -> Bool {
+        names(code) && (anyHost || hosts.contains { $0.matches(host) })
+    }
+
+    /// Whether the rule names this code and this address, by an address entry or as any host.
+    public func matches(_ code: AppIdentity, address: IPAddress) -> Bool {
+        names(code) && (anyHost || addresses.contains { $0.contains(address) })
     }
 }
 
@@ -153,6 +197,7 @@ public struct BlackiceConfig: Equatable, Sendable {
     /// Provisional. The upper bound comes down once the paused flow lifetime is measured.
     public static let timeoutRange = 1...120
     public static let maximumAllowRules = 256
+    public static let maximumDenyRules = 256
     public static let maximumHostsPerRule = 256
     public static let maximumHooks = 8
     public static let maximumRunBytes = 4096
@@ -172,6 +217,8 @@ public struct BlackiceConfig: Equatable, Sendable {
     /// `loopback = false` filters them like any other; it is on by default.
     public let loopback: Bool
     public let allow: [AllowRule]
+    /// The [[deny]] rules (`DenyRule`), in file order. They count in ask and block-all.
+    public private(set) var deny: [DenyRule] = []
     public let hooks: [Hook]
     /// The owner's own guidance for the deciding agent (`notes` in [agent]): plain text, which the
     /// daemon passes an agent's program hook after its instructions, and writes as notes.md into
@@ -191,6 +238,7 @@ public struct BlackiceConfig: Equatable, Sendable {
         var parser = Parser(bytes: Array(data))
         let document = try parser.parse()
         self = try Self.build(document)
+        deny = try Self.denyRules(document, allow: allow)
     }
 
     public init(text: String) throws { try self.init(data: Data(text.utf8)) }
@@ -260,8 +308,29 @@ public struct BlackiceConfig: Equatable, Sendable {
         allow.contains { $0.names(code) }
     }
 
+    /// The first [[deny]] rule that names this code and this host, by a host name entry or with
+    /// `hosts = ["*"]`. A host that is an address written out is looked for among the address
+    /// entries, as `denyRule(for:address:)` does.
+    public func denyRule(for code: AppIdentity, host: String) -> DenyRule? {
+        if let address = IPAddress.strict(host) { return denyRule(for: code, address: address) }
+        guard let host = normalizeHost(host) else { return nil }
+        return deny.first { $0.matches(code, host: host) }
+    }
+
+    /// The first [[deny]] rule that names this code and has an address entry that holds this
+    /// address, or `hosts = ["*"]`.
+    public func denyRule(for code: AppIdentity, address: IPAddress) -> DenyRule? {
+        deny.first { $0.matches(code, address: address) }
+    }
+
+    /// The first [[deny]] rule with `hosts = ["*"]` for this code, if any.
+    public func anyHostDenyRule(for code: AppIdentity) -> DenyRule? {
+        deny.first { $0.anyHost && $0.names(code) }
+    }
+
     public var summary: String {
-        let rules = allow.count == 1 ? "1 allow rule" : "\(allow.count) allow rules"
+        let rules = (allow.count == 1 ? "1 allow rule" : "\(allow.count) allow rules")
+            + (deny.isEmpty ? "" : deny.count == 1 ? ", 1 deny rule" : ", \(deny.count) deny rules")
         let hookCount = hooks.count == 1 ? "1 hook" : "\(hooks.count) hooks"
         return "mode \(mode.rawValue), timeout \(timeoutSeconds) s, \(rules), \(hookCount)"
             + (appleServices ? "" : ", apple_services off") + (loopback ? "" : ", loopback off")
@@ -442,13 +511,14 @@ extension BlackiceConfig {
         return SigningIdentity(signingID: app, teamID: team)
     }
 
-    /// `app` and `team`, or `cdhash` alone, in [[allow]].
+    /// `app` and `team`, or `cdhash` alone, in [[allow]] and [[deny]].
     private static func ruleCode(_ table: Table) throws -> AppIdentity {
+        let header = "[[\(table.kind.rawValue)]]"
         guard let entry = table.entries["cdhash"] else {
-            return .signed(try signingIdentity(table, missing: "[[allow]] needs an 'app' or a 'cdhash' key"))
+            return .signed(try signingIdentity(table, missing: "\(header) needs an 'app' or a 'cdhash' key"))
         }
         if let appEntry = table.entries["app"] {
-            throw ConfigError(line: max(entry.line, appEntry.line), "[[allow]] takes 'app' or 'cdhash', not both")
+            throw ConfigError(line: max(entry.line, appEntry.line), "\(header) takes 'app' or 'cdhash', not both")
         }
         // A cdhash names one build, and ad hoc code has no Team ID to check.
         if let teamEntry = table.entries["team"] { throw ConfigError(line: teamEntry.line, "team goes with app, not cdhash") }
@@ -465,8 +535,66 @@ extension BlackiceConfig {
     }
 
     private static func allowRule(_ table: Table) throws -> AllowRule {
+        let parts = try ruleParts(table)
+        return AllowRule(code: parts.code, hosts: parts.hosts, addresses: parts.addresses, anyHost: parts.anyHost,
+                         line: table.line)
+    }
+
+    /// The [[deny]] rules of the file, each read as an [[allow]] rule is, then checked against the
+    /// [[allow]] rules, so that `blackice validate`, `start` and the daemon refuse the same files:
+    /// - a [[deny]] and an [[allow]] that name the same code and share an entry of `hosts` say two
+    ///   things about one destination, and neither is guessed at;
+    /// - a [[deny]] with host names for code that an [[allow]] covers with `hosts = ["*"]` could
+    ///   not be kept: a `*` rule lets a connection through before any host is known, by design,
+    ///   so that a VPN client that connects by address works.
+    /// An address or CIDR entry of a [[deny]] is kept under a `*` rule, since the address is known
+    /// from the start, and so is a [[deny]] with `hosts = ["*"]` beside narrower [[allow]] rules,
+    /// which it simply beats.
+    private static func denyRules(_ document: Document, allow: [AllowRule]) throws -> [DenyRule] {
+        let tables = document.tables.filter { $0.kind == .deny }
+        if tables.count > maximumDenyRules {
+            throw ConfigError(line: tables[maximumDenyRules].line, "more than \(maximumDenyRules) [[deny]] rules")
+        }
+        return try tables.map { table in
+            let parts = try ruleParts(table)
+            let rule = DenyRule(code: parts.code, hosts: parts.hosts, addresses: parts.addresses, anyHost: parts.anyHost,
+                                line: table.line)
+            for other in allow where other.names(rule.code) {
+                if rule.anyHost, other.anyHost {
+                    throw ConfigError(line: max(rule.line, other.line), "the [[deny]] on line \(rule.line) and the " +
+                                      "[[allow]] on line \(other.line) both name every host for the same code; keep one")
+                }
+                // By what an entry means, not by how it is written: "API.example.com" is "api.example.com".
+                if let shared = rule.hosts.first(where: { mine in
+                    other.hosts.contains { $0.wildcard == mine.wildcard && $0.suffix == mine.suffix }
+                }) {
+                    let text = (shared.wildcard ? "*" : "") + shared.suffix
+                    throw ConfigError(line: max(rule.line, other.line), "the [[deny]] on line \(rule.line) and the " +
+                                      "[[allow]] on line \(other.line) both name \(quoted(text)) for the same code; keep one")
+                }
+                if let shared = rule.addresses.first(where: { mine in
+                    other.addresses.contains { $0.canonical == mine.canonical }
+                }) {
+                    throw ConfigError(line: max(rule.line, other.line), "the [[deny]] on line \(rule.line) and the " +
+                                      "[[allow]] on line \(other.line) both name \(quoted(shared.canonical)) for the same code; keep one")
+                }
+                if other.anyHost, !rule.hosts.isEmpty {
+                    throw ConfigError(line: max(rule.line, other.line), "the [[deny]] on line \(rule.line) names hosts for " +
+                                      "code that the [[allow]] on line \(other.line) lets reach any host: a \"*\" rule lets a " +
+                                      "connection through before its host is known, so the deny could not be kept; " +
+                                      "name the hosts the app may reach instead of \"*\", or remove the deny")
+                }
+            }
+            return rule
+        }
+    }
+
+    /// What [[allow]] and [[deny]] share: the code they name and their `hosts`.
+    private static func ruleParts(_ table: Table) throws
+        -> (code: AppIdentity, hosts: [DomainPattern], addresses: [AddressRange], anyHost: Bool) {
+        let header = "[[\(table.kind.rawValue)]]"
         let code = try ruleCode(table)
-        guard let hostsEntry = table.entries["hosts"] else { throw ConfigError(line: table.line, "[[allow]] needs a 'hosts' key") }
+        guard let hostsEntry = table.entries["hosts"] else { throw ConfigError(line: table.line, "\(header) needs a 'hosts' key") }
         guard case .array(let items) = hostsEntry.value else {
             throw ConfigError(line: hostsEntry.line, "hosts must be an array of strings, not \(hostsEntry.value.typeName)")
         }
@@ -480,7 +608,7 @@ extension BlackiceConfig {
             guard items.count == 1 else {
                 throw ConfigError(line: hostsEntry.line, "\"*\" must be the only entry in hosts")
             }
-            return AllowRule(code: code, hosts: [], addresses: [], anyHost: true, line: table.line)
+            return (code, [], [], true)
         }
         var patterns: [DomainPattern] = []
         var addresses: [AddressRange] = []
@@ -506,7 +634,7 @@ extension BlackiceConfig {
                 throw ConfigError(line: hostsEntry.line, "\(quoted(text)) appears twice in hosts")
             }
         }
-        return AllowRule(code: code, hosts: patterns, addresses: addresses, anyHost: false, line: table.line)
+        return (code, patterns, addresses, false)
     }
 
     /// An address or CIDR entry in hosts, or an error that says how to write it.
@@ -696,12 +824,12 @@ private struct Entry {
 }
 
 private enum TableKind: String {
-    case root, allow, hook, agent
+    case root, allow, deny, hook, agent
 
     var keys: Set<String> {
         switch self {
         case .root: return ["mode", "timeout_seconds", "apple_services", "loopback"]
-        case .allow: return ["app", "team", "cdhash", "hosts"]
+        case .allow, .deny: return ["app", "team", "cdhash", "hosts"]
         case .hook: return ["on", "run", "program", "args", "env", "app", "team", "stdin", "instructions"]
         case .agent: return ["notes", "answers"]
         }
@@ -711,7 +839,7 @@ private enum TableKind: String {
         switch self {
         case .root: return "at the top level"
         case .agent: return "in [agent]"
-        case .allow, .hook: return "in [[\(rawValue)]]"
+        case .allow, .deny, .hook: return "in [[\(rawValue)]]"
         }
     }
 }
@@ -799,7 +927,7 @@ private struct Parser {
             // [agent], the one table that is not an array of tables.
             index += 1
             skipSpaces()
-            guard let first = current, isBareKeyByte(first) else { throw fail("expected [agent], [[allow]] or [[hook]]") }
+            guard let first = current, isBareKeyByte(first) else { throw fail("expected [agent], [[allow]], [[deny]] or [[hook]]") }
             let name = try parseKey()
             skipSpaces()
             if current == UInt8(ascii: ".") { throw fail("dotted table names are not supported") }
@@ -808,8 +936,8 @@ private struct Parser {
             try expectEndOfLine()
             switch name {
             case "agent": return Table(kind: .agent, line: headerLine)
-            case "allow", "hook": throw ConfigError(line: headerLine, "[\(name)] needs double brackets: [[\(name)]]")
-            default: throw ConfigError(line: headerLine, "unknown table [\(name)]; only [agent], [[allow]] and [[hook]] are supported")
+            case "allow", "deny", "hook": throw ConfigError(line: headerLine, "[\(name)] needs double brackets: [[\(name)]]")
+            default: throw ConfigError(line: headerLine, "unknown table [\(name)]; only [agent], [[allow]], [[deny]] and [[hook]] are supported")
             }
         }
         index += 2
@@ -822,9 +950,10 @@ private struct Parser {
         try expectEndOfLine()
         switch name {
         case "allow": return Table(kind: .allow, line: headerLine)
+        case "deny": return Table(kind: .deny, line: headerLine)
         case "hook": return Table(kind: .hook, line: headerLine)
         case "agent": throw ConfigError(line: headerLine, "[agent] is a single table: write [agent], not [[agent]]")
-        default: throw ConfigError(line: headerLine, "unknown table [[\(name)]]; only [agent], [[allow]] and [[hook]] are supported")
+        default: throw ConfigError(line: headerLine, "unknown table [[\(name)]]; only [agent], [[allow]], [[deny]] and [[hook]] are supported")
         }
     }
 

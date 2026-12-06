@@ -257,6 +257,16 @@ public struct FlowReport: Equatable, Sendable {
     /// rest after it in brackets (`address_mismatch;lookup_failed;interpreter`).
     static func words(_ reason: String) -> String {
         if let words = reasonWords[reason] { return words }
+        // A [[deny]] rule's drop names the line of its header in blackice.toml, as a rule that lets
+        // a flow through does (`deny_rule_line_12`, and `deny_rule_line_12;interpreter`).
+        if reason.hasPrefix(FilterPolicy.denyRuleReason) {
+            let rest = reason.dropFirst(FilterPolicy.denyRuleReason.count)
+            let line = rest.prefix { $0.isASCII && $0.isNumber }
+            let after = rest.dropFirst(line.count)
+            if !line.isEmpty, after.isEmpty || after.hasPrefix(";") {
+                return "a deny rule (line \(line) of blackice.toml)" + (after.isEmpty ? "" : " (" + after.dropFirst() + ")")
+            }
+        }
         var end = reason.endIndex
         while let semicolon = reason[..<end].lastIndex(of: ";") {
             if let words = reasonWords[String(reason[..<semicolon])] {

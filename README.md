@@ -72,6 +72,11 @@ App names and host names are untrusted input to the deciding agent. Its instruct
 and the daemon accepts only a verdict with a bounded duration. That limits what a bad answer can authorize; it
 does not make the agent's judgment reliable. If nobody answers, the connection is dropped at its deadline.
 
+A `[[deny]]` rule in `blackice.toml` is your own refusal, and it lasts: in ask and block-all the app's connections
+to those hosts are dropped without asking, whatever a rule, an approval or the deciding agent says. `blackice deny
+--save` writes one. The [configuration docs](https://blackice-macos.vercel.app/docs/configuration#deny-rules) say
+what it covers and the one case it can miss.
+
 To report a vulnerability, see [`SECURITY.md`](SECURITY.md).
 
 ## Evidence and limitations

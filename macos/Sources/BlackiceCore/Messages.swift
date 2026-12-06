@@ -494,7 +494,7 @@ public struct AnswerReply: CheckedMessage, Equatable {
     public let version: Int
     public let status: Status
     /// A short code: approved, denied, forgotten, token_unknown, token_spent, token_expired,
-    /// token_mismatch, configuration_changed, not_the_daemon.
+    /// token_mismatch, configuration_changed, not_the_daemon, deny_rule.
     public let reason: String
     public let message: String
     /// Events this answer resolved.
