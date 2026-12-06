@@ -12,6 +12,13 @@ public struct TLSServerNameReader: Sendable {
     /// How many bytes came in so far: none when the app closed the connection before writing.
     public var received: Int { bytes.count }
 
+    /// Why a held flow that ended before its hello could be read is logged as it is: the app
+    /// closed it before it wrote a byte (`closed_before_hello`), or with its hello begun and not
+    /// whole (`closed_mid_hello`). Up to 1.2.1 the second was logged as `tls_unparsed`, the reason
+    /// of a hello that cannot be read as TLS, so a connection its own app gave up read as one
+    /// blackice refused.
+    public var endedReason: String { received == 0 ? "closed_before_hello" : "closed_mid_hello" }
+
     public mutating func receive(_ data: Data, offset: Int) -> TLSHelloResult {
         guard offset >= 0, offset <= bytes.count, data.count <= TLSClientHello.maximumBytes - offset else {
             return .deny("tls_unparsed")

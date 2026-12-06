@@ -506,10 +506,10 @@ final class FilterDataProvider: NEFilterDataProvider, FilterServiceHandler {
         let entry = held.removeValue(forKey: flow.identifier)
         heldLock.unlock()
         // An app that opens two connections at once (IPv6 and IPv4) uses the first one up and closes
-        // the other before it writes a byte: nothing was cut, and the log says so.
+        // the other before it writes a byte: nothing was cut, and the log says so. One it closes with
+        // its hello begun and not whole is the app's doing too.
         if let entry {
-            let reason = entry.reader.received == 0 ? "closed_before_hello" : "tls_unparsed"
-            log(entry.facts, .drop(reason: reason), snapshots.read())
+            log(entry.facts, .drop(reason: entry.reader.endedReason), snapshots.read())
         }
         return .drop()
     }

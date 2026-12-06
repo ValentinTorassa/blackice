@@ -161,22 +161,54 @@ struct FlowReportTests {
         #expect(none.first == "Last 1h: 1 connection, 0 dropped" && !none.contains("Dropped"))
     }
 
-    /// A connection held for its hello that stayed quiet for 2 minutes is a drop of its own reason,
-    /// apart from a hello that started and did not finish in time.
-    @Test func idleConnectionsAreDropsOfTheirOwn() {
+    /// A connection held for its hello that stayed quiet for 2 minutes is counted apart from the
+    /// drops since 1.2.2, by app: on the Mac such connections had no socket left, and the report
+    /// counted them among what blackice cut. A hello that started and did not finish in time is
+    /// still a drop.
+    @Test func quietConnectionsAreCountedApartFromTheDrops() {
         let text = ([line("drop idle_before_hello app=\(node) <private>"),
                      line("drop idle_before_hello app=\(node) <private>"),
+                     line("drop idle_before_hello app=\(tool) <private>"),
                      line("drop server_name_timeout app=\(tool) <private>")])
             .joined(separator: "\n")
-        #expect(FlowReport(logText: text).summary(last: "1h") == [
-            "Last 1h: 3 connections, 3 dropped",
+        let report = FlowReport(logText: text)
+        #expect(report.quiet.values.reduce(0, +) == 3 && report.dropped["idle_before_hello"] == nil)
+        #expect(report.summary(last: "1h") == [
+            "Last 1h: 4 connections, 1 dropped",
             "",
             "Dropped",
-            "  2  sent nothing for 2 minutes",
-            "       2  cdhash 3f1c6a0b",
             "  1  no server name within 10 s",
             "       1  com.example.tool (ABCDE12345)",
+            "",
+            "Sent nothing for 2 minutes and were let go: 3",
+            "  2  cdhash 3f1c6a0b",
+            "  1  com.example.tool (ABCDE12345)",
         ])
+        // Only quiet connections: nothing was dropped.
+        let none = FlowReport(logText: line("drop idle_before_hello app=\(tool) <private>")).summary(last: "1h")
+        #expect(none.first == "Last 1h: 1 connection, 0 dropped" && !none.contains("Dropped"))
+    }
+
+    /// A connection its app closed with the hello begun is the app's doing, and was logged as
+    /// `tls_unparsed`, a hello blackice cannot read, up to 1.2.1.
+    @Test func connectionsClosedInTheMiddleOfTheHelloAreNotDrops() {
+        let text = ([line("drop closed_mid_hello app=\(tool) <private>"),
+                     line("drop closed_mid_hello app=\(tool) <private>"),
+                     line("drop tls_unparsed app=\(node) <private>")])
+            .joined(separator: "\n")
+        #expect(FlowReport(logText: text).summary(last: "1h") == [
+            "Last 1h: 3 connections, 1 dropped",
+            "",
+            "Dropped",
+            "  1  hello not readable as TLS",
+            "       1  cdhash 3f1c6a0b",
+            "",
+            "Closed by the app before its hello was whole: 2",
+        ])
+        var reader = TLSServerNameReader()
+        #expect(reader.endedReason == "closed_before_hello")
+        _ = reader.receive(Data([0x16, 0x03, 0x01]), offset: 0)
+        #expect(reader.endedReason == "closed_mid_hello")
     }
 
     /// A full hold, or a full share of it, and the quiet connection a newer one replaced, each read

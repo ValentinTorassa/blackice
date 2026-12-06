@@ -108,6 +108,14 @@ public struct FlowReport: Equatable, Sendable {
     public private(set) var dropped: [String: [String: Int]] = [:]
     /// Connections the app closed before writing a byte, by app: logged as drops, but nothing was cut.
     public private(set) var closedEarly: [String: Int] = [:]
+    /// Connections the app closed with its hello begun and not whole, by app: the app ended them.
+    public private(set) var closedMidHello: [String: Int] = [:]
+    /// Connections held for their hello that sent nothing for 2 minutes, by app: logged as drops
+    /// (`idle_before_hello`), and counted with them up to 1.2.1. On the Mac on 6 November 2026 such
+    /// connections had no socket left while the filter still held them (docs/plan.md, "Held flows
+    /// with no socket"), and in the 24 hours before 6 December they were 264 of the 4,242 drops the
+    /// report counted, 156 of them the answering agent's own.
+    public private(set) var quiet: [String: Int] = [:]
     /// Ask mode: flows paused to ask, by app.
     public private(set) var asked: [String: Int] = [:]
     /// Accept-all lines that carry a dry run of ask mode.
@@ -132,6 +140,8 @@ public struct FlowReport: Equatable, Sendable {
         let app = entry.app ?? Self.noApp
         switch entry.verdict {
         case "drop" where entry.reason == "closed_before_hello": closedEarly[app, default: 0] += 1
+        case "drop" where entry.reason == "closed_mid_hello": closedMidHello[app, default: 0] += 1
+        case "drop" where entry.reason == "idle_before_hello": quiet[app, default: 0] += 1
         case "drop": dropped[entry.reason, default: [:]][app, default: 0] += 1
         case "ask": asked[app, default: 0] += 1
         default: break
@@ -181,6 +191,12 @@ public struct FlowReport: Equatable, Sendable {
         if !closedEarly.isEmpty {
             lines += ["", "Closed by the app before it sent anything, so nothing was cut: \(closedEarly.values.reduce(0, +))"]
         }
+        if !closedMidHello.isEmpty {
+            lines += ["", "Closed by the app before its hello was whole: \(closedMidHello.values.reduce(0, +))"]
+        }
+        if !quiet.isEmpty {
+            lines += ["", "Sent nothing for 2 minutes and were let go: \(quiet.values.reduce(0, +))"] + Self.rows(quiet, indent: "  ")
+        }
         guard dryRuns > 0 else { return lines }
         lines += ["", Style.heading("In ask mode, of these \(dryRuns)")]
         let asksWould = wouldAsk.values.reduce(0, +)
@@ -224,6 +240,7 @@ public struct FlowReport: Equatable, Sendable {
         "tls_unparsed": "hello not readable as TLS",
         "no_host": "no host name",
         "idle_before_hello": "sent nothing for 2 minutes",
+        "closed_mid_hello": "closed by the app before its hello was whole",
         "evicted_quiet": "sent nothing, place given to a newer one",
         "hold_capacity": "too many waiting for a hello",
         "hold_capacity_app": "its app has too many waiting for a hello",
