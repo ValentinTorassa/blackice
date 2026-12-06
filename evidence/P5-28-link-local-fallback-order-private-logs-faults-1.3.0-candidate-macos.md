@@ -18,7 +18,7 @@ was off, as in P5-27; both were put back after it.
 **Builds.** Each signed with the Developer ID Application of team M294LK997M and notarized:
 
 - 1.2.1 (build 74), as published: the Homebrew cask;
-- build 76, Blackice.app 1.3.0 from b1b3255, the candidate: 1.2.1 with what the changelog's `Unreleased` section
+- build 76, Blackice.app 1.3.0 from b1b3255, the candidate: 1.2.1 with what the changelog's 1.3.0 section
   lists. Its notarization was accepted, its ticket is stapled, and `spctl` accepted it as `source=Notarized
   Developer ID`. `Blackice-1.3.0.zip` SHA-256 `de4ec0286333dc70c2210bfcacad531e12bdda07381d49de72efb6bba9334f6c`.
   Build 75, from ec981aa, the same branch before the Apple services gaps of #114, was never installed.

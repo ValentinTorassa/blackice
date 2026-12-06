@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.3.0 (6 December 2026)
 
 Added:
 - `[[deny]]` rules in `blackice.toml`: a refusal that lasts (decided on 6 December 2026). A rule takes the keys of
