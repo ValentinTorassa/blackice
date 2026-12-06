@@ -203,6 +203,8 @@ In ask mode the daemon runs each `[[hook]]` with `on = "connection"` for a conne
 
 `run = '…'`, in place of `program`, is a line for `/bin/sh -c`. Nothing checks what it starts, so any program running as you can put something else in its place. It takes no `app`, `team`, `args`, `env`, `stdin` or `instructions`, and gets the event as a file too, as a `program` that names no `instructions` does (below).
 
+**Sleep.** A hook cannot answer while the Mac sleeps, and its connection is dropped at its deadline all the same. To measure how often that happens, the daemon for now also writes a `system_power` record in the event log for each thing macOS tells it about sleep and wake (`can_sleep`, `will_sleep`, `will_not_sleep`, `will_power_on`, `has_powered_on`), with the hooks that ran and waited then, and a `hook_outside_full_wake` record when a hook starts while the Mac is up without its display. The filter's log has a `control sleep` and a `control wake` line, with what waited. They change no verdict, and they may go in a later release, so build nothing on them.
+
 ## The agent table
 
 ```toml
