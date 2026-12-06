@@ -653,6 +653,10 @@ public final class NESystemControl: SystemControlling {
         }
         termination.resume()
 
+        // What macOS says about sleep and wake goes into the event log: a measurement, which
+        // changes nothing the daemon does (BlackiceCore's SystemPower.swift).
+        daemon.watchSystemPower(IOKitSystemPower())
+
         let finished = DispatchSemaphore(value: 0)
         Task {
             await daemon.run(intake, stopHooksWhenIntakeEnds: true)

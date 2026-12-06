@@ -62,6 +62,13 @@ public enum LogRecord: Sendable {
     case hooksFailing(count: Int, reason: String, stderrLine: String, since: Date)
     /// A hook answered after `after` hooks in a row had failed, 3 or more.
     case hooksRecovered(after: Int)
+    /// macOS told the daemon about a sleep or a wake (`system_power`), with the hooks that ran
+    /// and waited then and the power root domain's capabilities, when it publishes them. A
+    /// measurement that may go (SystemPower.swift).
+    case systemPower(SystemPowerMessage, hooksRunning: Int, hooksWaiting: Int, capabilities: Int?)
+    /// A hook started while the Mac was not in a full wake (`hook_outside_full_wake`), after its
+    /// `hook_started`. A measurement that may go, like `systemPower`.
+    case hookOutsideFullWake(eventID: String, hookLine: Int, capabilities: Int)
 }
 
 public final class EventLog: @unchecked Sendable {
@@ -301,6 +308,17 @@ public final class EventLog: @unchecked Sendable {
         case .hooksRecovered(let after):
             fields["type"] = .string("hooks_recovered")
             fields["after"] = .int(after)
+        case .systemPower(let message, let hooksRunning, let hooksWaiting, let capabilities):
+            fields["type"] = .string("system_power")
+            fields["message"] = .string(message.rawValue)
+            fields["hooks_running"] = .int(hooksRunning)
+            fields["hooks_waiting"] = .int(hooksWaiting)
+            fields["capabilities"] = capabilities.map(Field.int)
+        case .hookOutsideFullWake(let eventID, let hookLine, let capabilities):
+            fields["type"] = .string("hook_outside_full_wake")
+            fields["event"] = .string(eventID)
+            fields["hook_line"] = .int(hookLine)
+            fields["capabilities"] = .int(capabilities)
         }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]

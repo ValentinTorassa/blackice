@@ -221,6 +221,9 @@ public enum DaemonPaths {
 public final class Daemon: Sendable {
     public let log: EventLog
     public let runner: HookRunner
+    /// What tells the daemon about sleep and wake, once `watchSystemPower` gave it one: a
+    /// measurement, with everything it does in SystemPower.swift.
+    let power = SystemPowerWatch()
     private let reportLogFailure: @Sendable (Error) -> Void
     private let failures = FailureRun()
     /// The events whose hooks the daemon before this one ran to their end (`EndedEvents`).
@@ -445,12 +448,15 @@ public final class Daemon: Sendable {
         runner.eventEnded(eventID)
     }
 
-    private func record(_ record: LogRecord, at date: Date = Date()) {
+    func record(_ record: LogRecord, at date: Date = Date()) {
         do {
             try log.append(record, at: date)
         } catch {
             reportLogFailure(error)
         }
+        // Whatever runs a hook writes its `hook_started` here, so this is where the measurement
+        // of sleep and wake hears of it (SystemPower.swift).
+        if case .hookStarted(let eventID, let hookLine, _, _) = record { hookStarted(eventID: eventID, hookLine: hookLine) }
     }
 
     public static let printLogFailure: @Sendable (Error) -> Void = { error in

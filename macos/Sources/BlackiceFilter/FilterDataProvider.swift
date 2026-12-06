@@ -514,6 +514,33 @@ final class FilterDataProvider: NEFilterDataProvider, FilterServiceHandler {
         return .drop()
     }
 
+    // MARK: - Sleep and wake
+
+    /// macOS tells the filter that the Mac is about to sleep. One control line says so, with what
+    /// waits at that moment, and the sleep goes on at once: nothing is ended, held or saved here.
+    /// Up to 1.2.1 the filter did not listen, and neither its log nor the daemon's said when a
+    /// sleep cut an answer short. A measurement that may go (BlackiceCore's SystemPower.swift).
+    override func sleep(completionHandler: @escaping () -> Void) {
+        control("sleep", powerDetail())
+        completionHandler()
+    }
+
+    /// macOS tells the filter that the Mac woke. One control line, as for `sleep`.
+    override func wake() {
+        control("wake", powerDetail())
+    }
+
+    /// What waits now. The two locks are taken one after the other, never together.
+    private func powerDetail() -> String {
+        askLock.lock()
+        let pending = ask.pending.eventCount, flows = ask.pending.flowCount
+        askLock.unlock()
+        heldLock.lock()
+        let held = self.held.count
+        heldLock.unlock()
+        return FilterPowerLine.detail(pending: pending, flows: flows, held: held)
+    }
+
     // MARK: - Ask mode
 
     /// Under askLock. `resolved` stands in for the cache right after a lookup, so a flow is
