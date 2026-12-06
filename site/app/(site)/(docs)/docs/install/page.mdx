@@ -94,7 +94,7 @@ After editing `blackice.toml`, run `blackice start` again to load it (Touch ID).
 - `blackice mode ask`, `blackice mode block-all`, `blackice mode accept-all`: switch the mode (Touch ID).
 - `blackice pending`: what waits, each with the `blackice approve` line that lets it through, then the approvals and the denials of the last 10 minutes.
 - `blackice approve --app ID --host HOST --for 1h` and `blackice deny --app ID --host HOST`: answer (Touch ID).
-- `blackice report`: what the filter dropped in the last hour, by reason and app. In accept-all it also lists what ask mode would have held: give those apps rules before you switch to ask.
+- `blackice report`: what the filter dropped in the last hour, by reason and app. Connections their app closed before the TLS hello was whole, and those that sent nothing for 2 minutes, are counted apart from the drops. In accept-all it also lists what ask mode would have held: give those apps rules before you switch to ask.
 - `blackice run --log -- claude`: run a command and log every connection it opens, and those of every program it starts, with the host, to `~/Library/Logs/blackice/runs/`; the hosts are summed up when it ends. In any mode, with no Touch ID: the run changes no verdict. While it runs, `blackice status` lists it with the `tail -f` line for its log. See [One command's connections](/docs/cli#one-commands-connections).
 
 ### The menu bar
