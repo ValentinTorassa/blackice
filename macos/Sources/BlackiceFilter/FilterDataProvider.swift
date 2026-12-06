@@ -803,6 +803,11 @@ final class FilterDataProvider: NEFilterDataProvider, FilterServiceHandler {
     }
 
     func answer(_ request: AnswerRequest) -> AnswerReply {
+        // An approval that a [[deny]] rule would go on overruling is refused, and says which rule.
+        if let refusal = FilterPolicy.denyRuleRefusal(request, snapshot: snapshots.read()) {
+            control("answer", "\(request.kind.rawValue) \(request.authorization.rawValue) \(refusal.reason)")
+            return refusal
+        }
         askLock.lock()
         // No configuration is none an event was raised under: 0 matches no event's generation.
         let outcome = ask.answer(request, now: Self.now, awake: Self.awake, installed: snapshots.read()?.generation ?? 0)

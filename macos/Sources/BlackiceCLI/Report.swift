@@ -208,7 +208,8 @@ extension CLI {
             // In any mode: the person's own `blackice run --log` runs, and how to follow each log.
             for run in pending.runs where run.uid == uid { row("logging", runLine(run, now: now, timeZone: timeZone)) }
         }
-        row("rules", config.allow.isEmpty ? "none" : "\(config.allow.count)")
+        row("rules", (config.allow.isEmpty ? "none" : "\(config.allow.count)")
+            + (config.deny.isEmpty ? "" : ", and \(Describe.count(config.deny.count, "deny rule"))"))
         if let approvals = report.pending?.approvals, !approvals.isEmpty { row("approvals", "\(approvals.count)") }
         if ask { row("timeout", "\(config.timeoutSeconds) s") }
         // Only where hooks run: in ask mode, under a configuration that has some; and only while

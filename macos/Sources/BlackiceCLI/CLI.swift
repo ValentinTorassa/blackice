@@ -113,11 +113,17 @@ public struct Denial: Equatable, Sendable {
     public let host: String
     /// `--script`: for an interpreter, the one script the denial covers; nil covers them all.
     public let script: String?
+    /// `--save`: after the denial, write a lasting `[[deny]]` rule for it in `configPath`, or in
+    /// blackice.toml's usual place when nil.
+    public let save: Bool
+    public let configPath: String?
 
-    public init(identity: AppIdentity, host: String, script: String? = nil) {
+    public init(identity: AppIdentity, host: String, script: String? = nil, save: Bool = false, configPath: String? = nil) {
         self.identity = identity
         self.host = host
         self.script = script
+        self.save = save
+        self.configPath = configPath
     }
 
     public var request: AnswerRequest {
@@ -195,13 +201,16 @@ public enum CLI {
                     "  --save         also add a lasting [[allow]] rule for it to blackice.toml",
                     "                 (or --config PATH); it counts from the next blackice start.",
                     "                 A rule for an interpreter (python, node…) never counts."],
-        "deny": ["Usage: blackice deny --app ID [--team TEAM] --host HOST [--script PATH]",
+        "deny": ["Usage: blackice deny --app ID [--team TEAM] --host HOST [--script PATH | --save]",
                  "       blackice deny --all", "",
                  "Refuses one app one host, and drops its waiting connections (Touch ID).",
                  "Its new connections there are then dropped without asking: for 10 minutes,",
                  "and for 1, 6 and 24 hours when it is denied again; blackice approve ends that.",
                  "--cdhash HEX in place of --app names ad hoc signed code; --script PATH, for",
                  "an interpreter, refuses only that script.",
+                 "  --save  also add a lasting [[deny]] rule for it to blackice.toml (or",
+                 "          --config PATH); it counts from the next blackice start, in ask and",
+                 "          block-all. A rule for an interpreter refuses every script it runs.",
                  "  --all   forgets every approval instead (Touch ID). What waits keeps waiting,",
                  "          remembered denials stay, and connections already let through go on.",
                  "          Only while blackice is on: off, the saved ones wait for its start."],
@@ -375,10 +384,20 @@ public enum CLI {
                 guard rest == ["--all"] else { throw UsageError("\(first): --all takes nothing else; it forgets every approval") }
                 return .forgetApprovals
             }
-            let options = try parseOptions(rest, allowed: ["app", "team", "cdhash", "host", "script"], command: first)
+            // --save is the one option with no value, as for approve.
+            let save = rest.contains("--save")
+            let options = try parseOptions(rest.filter { $0 != "--save" },
+                                           allowed: ["app", "team", "cdhash", "host", "script", "config"], command: first)
             let target = try target(options, command: first)
             let script = try options["script"].map { try self.script($0, command: first) }
-            return .deny(Denial(identity: target.identity, host: target.host, script: script))
+            if let path = options["config"] {
+                guard save else { throw UsageError("\(first): --config goes with --save") }
+                guard !path.hasPrefix("-") else { throw UsageError("\(first): --config needs a path") }
+            }
+            // A rule names code and hosts, never a script: there is no rule for one script to save.
+            if script != nil, save { throw UsageError("\(first): --script and --save do not go together") }
+            return .deny(Denial(identity: target.identity, host: target.host, script: script, save: save,
+                                configPath: options["config"]))
         default:
             throw UsageError("unknown command '\(printable(first))'")
         }
@@ -435,6 +454,61 @@ public enum CLI {
         if case .cdhash = approval.identity {
             stdout("  If that cdhash is an interpreter (python, node, a shell…), the rule never counts: blackice decides")
             stdout("  an interpreter's connections one by one. Name the tool in the agent's notes instead.")
+        }
+        return ExitCode.success
+    }
+
+    /// `deny --save`: the mirror of `saveRule`. Adds a `[[deny]]` rule for the denied app and
+    /// host to the end of blackice.toml, through the same compare-and-replace, unless a deny rule
+    /// there covers the pair already. The running filter keeps its configuration, so the rule
+    /// counts from the next `blackice start`, and the denial just given covers the pair for now.
+    /// An [[allow]] rule in the file that names the same code and the same host entry makes the
+    /// result a file blackice would refuse, so nothing is written and the error names both lines.
+    /// A cdhash rule counts for an interpreter here, which then gets no script through.
+    static func saveDenyRule(_ denial: Denial, readFile: (String) throws -> Data,
+                             stdout: (String) -> Void, stderr: (String) -> Void) -> Int32 {
+        let path = denial.configPath ?? defaultConfigPath
+        let shown = Describe.terminalSafe(Describe.path(path, home: NSHomeDirectory()))
+        let text: String
+        let config: BlackiceConfig
+        do {
+            text = String(decoding: try readFile(path), as: UTF8.self)
+            config = try BlackiceConfig(text: text)
+        } catch {
+            stderr("blackice deny: denied, but not saved: cannot read \(shown) (\(error))")
+            return ExitCode.unreadable
+        }
+        guard config.denyRule(for: denial.identity, host: denial.host) == nil else {
+            stdout(Style.done("\(shown) already has a deny rule for \(denial.identity.name) to \(denial.host)"))
+            return ExitCode.success
+        }
+        let reference = AppReference(denial.identity)
+        var lines = ["", "# Added by blackice deny --save for \(denial.identity.name)."
+                         + (reference.cdhash == nil ? "" : " That build only: an upgrade changes its cdhash."),
+                     "[[deny]]"]
+        if let cdhash = reference.cdhash { lines.append("cdhash = \"\(cdhash)\"") }
+        if let signingID = reference.signingID { lines.append("app = \"\(signingID)\"") }
+        if let teamID = reference.teamID { lines.append("team = \"\(teamID)\"") }
+        lines.append("hosts = [\"\(denial.host)\"]")
+        let updated = text + (text.isEmpty || text.hasSuffix("\n") ? "" : "\n") + lines.joined(separator: "\n") + "\n"
+        do {
+            _ = try BlackiceConfig(text: updated)
+            var info = stat()
+            let mode = stat(path, &info) == 0 ? info.st_mode & 0o777 : 0o600
+            if try writeAtomically(Data(updated.utf8), to: path, mode: mode, replacing: Data(text.utf8), followingLinks: true) {
+                stderr(linkReplacedLine(shown))
+            }
+        } catch is ChangedMeanwhile {
+            stderr("blackice deny: denied, but not saved: \(shown) changed meanwhile; run it again")
+            return ExitCode.tempFail
+        } catch {
+            stderr("blackice deny: denied, but not saved in \(shown): \(error)")
+            return ExitCode.cannotCreate
+        }
+        stdout(Style.done("Saved a deny rule for \(denial.identity.name) → \(denial.host) in \(shown);"
+                          + " it counts from the next blackice start, which also loads the file's own mode and answerer"))
+        if case .cdhash = denial.identity {
+            stdout("  If that cdhash is an interpreter (python, node, a shell…), the rule refuses every script it runs.")
         }
         return ExitCode.success
     }
@@ -580,7 +654,9 @@ public enum CLI {
             guard approval.save, status == ExitCode.success else { return status }
             return saveRule(approval, readFile: readFile, stdout: stdout, stderr: stderr)
         case .deny(let denial):
-            return system.answer(denial.request, output: SystemOutput(stdout: stdout, stderr: stderr))
+            let status = system.answer(denial.request, output: SystemOutput(stdout: stdout, stderr: stderr))
+            guard denial.save, status == ExitCode.success else { return status }
+            return saveDenyRule(denial, readFile: readFile, stdout: stdout, stderr: stderr)
         case .forgetApprovals:
             return system.forgetApprovals(output: SystemOutput(stdout: stdout, stderr: stderr))
         case .report(let minutes):

@@ -187,7 +187,8 @@ public struct ProviderConfiguration: Equatable, Sendable {
     }
 
     public var summary: String {
-        let rules = config.allow.count == 1 ? "1 allow rule" : "\(config.allow.count) allow rules"
+        let rules = (config.allow.count == 1 ? "1 allow rule" : "\(config.allow.count) allow rules")
+            + (config.deny.isEmpty ? "" : config.deny.count == 1 ? ", 1 deny rule" : ", \(config.deny.count) deny rules")
         let hooks = config.activeHooks.count == 1 ? "1 hook" : "\(config.activeHooks.count) hooks"
         return "mode \(mode.rawValue), \(rules), \(hooks), generation \(generation)"
     }

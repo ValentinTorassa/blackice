@@ -128,6 +128,8 @@ After editing `blackice.toml`, run `blackice start` again to load it (Touch ID).
 - `blackice run --log -- claude`: run a command and log every connection it opens, and those of every program it
   starts, with the host, to `~/Library/Logs/blackice/runs/`; the hosts are summed up when it ends. In any mode, with
   no Touch ID: the run changes no verdict. While it runs, `blackice status` lists it with the `tail -f` line for its log.
+- `blackice deny --app ID --host HOST --save`: deny, and write it down as a `[[deny]]` rule in `blackice.toml`. From
+  the next `blackice start` those connections are dropped without asking, in ask and block-all.
 
 ### The menu bar
 

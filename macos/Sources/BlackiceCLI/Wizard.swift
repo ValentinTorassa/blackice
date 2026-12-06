@@ -532,6 +532,15 @@ struct ConfigWizard {
             }
             lines.removeLast()
         }
+        lines += [
+            "",
+            "# Refuse an app some hosts for good, with no question asked: in ask and block-all, never in",
+            "# accept-all. blackice deny --save writes one.",
+            "# [[deny]]",
+            "# app = \"com.example.app\"",
+            "# team = \"ABCDE12345\"",
+            "# hosts = [\"telemetry.example.com\"]",
+        ]
         return lines.joined(separator: "\n") + "\n"
     }
 

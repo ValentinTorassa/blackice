@@ -33,6 +33,9 @@ import Foundation
 // allow passes only once its ClientHello has been read: the server name must be the flow's host
 // (from the system or from a DNS answer), or a host covered by itself. A hello with Encrypted
 // Client Hello is judged on its server name in the clear, and its verdict's reason ends in ";ech".
+// A [[deny]] rule comes before all of this in ask and block-all: a flow whose code and host,
+// server name or address it names is dropped (`deny_rule_line_N`), whatever a rule, the table or
+// an approval says.
 
 public enum FlowDirection: Sendable {
     case outbound, inbound, unknown
@@ -248,6 +251,7 @@ public enum FilterPolicy {
         guard let identity = nameable(flow, snapshot, aside: aside) else { return .drop(reason: identityReason(flow.identity)) }
         let rules = aside.isEmpty ? identity : nil
         guard flow.internetSocket else { return .drop(reason: "unsupported_socket") }
+        if let verdict = denyRule(identity, flow, serverName: nil, snapshot) { return verdict }
         if let verdict = anyHost(rules, snapshot) ?? byAddressRule(rules, flow, snapshot) { return verdict }
         if let verdict = applePeer(identity, flow, snapshot) { return verdict }
         let tls = flow.tcp && flow.port == tlsPort
@@ -299,6 +303,7 @@ public enum FilterPolicy {
                 return .drop(reason: identityReason(flow.identity) + aside)
             }
             let rules = aside.isEmpty ? identity : nil
+            if let verdict = denyRule(identity, flow, serverName: name, snapshot) { return verdict.adding(aside) }
             if let verdict = anyHost(rules, snapshot) ?? byAddressRule(rules, flow, snapshot) { return verdict }
             if let verdict = applePeer(identity, flow, snapshot) { return verdict }
             // Encrypted Client Hello (ECH): the server name in the clear is then the provider's
@@ -343,6 +348,55 @@ public enum FilterPolicy {
         // (`checkedHosts`), and a name from a DNS answer came with the address.
         return named(identity, rules, host: host, flow, snapshot, context, suffix: ";server_name",
                      recheck: flow.hostname != nil)
+    }
+
+    /// A [[deny]] rule of the owner's for this code: the flow is dropped, with no event, no lookup
+    /// and no remembered denial, whatever else names it. Looked at before the [[allow]] rules,
+    /// the Apple services table and the approvals, so it beats each of them, and looked at with
+    /// everything that names the flow's destination at that moment: its remote address, against
+    /// the rule's address and CIDR entries; the host name from the system and the one name DNS
+    /// answers gave the address; and, once the ClientHello was read, its server name, which is
+    /// the site the connection reaches. `hosts = ["*"]` names them all. A name that does not
+    /// normalize names nothing, and the flow is then decided as before (`hostname_invalid`).
+    ///
+    /// `identity` is the code itself, also when the [[allow]] rules for its cdhash are set aside
+    /// because it is an interpreter (`setAside`): refusing an interpreter every script it runs
+    /// lets nothing through, so a deny rule counts for it.
+    ///
+    /// What it does not see: a TLS connection with no name from the system or from DNS has only
+    /// its address until its hello is read, so an [[allow]] address or CIDR entry that holds that
+    /// address lets it through before any [[deny]] by name could match its server name.
+    /// `BlackiceConfig` refuses the same thing for `hosts = ["*"]`, which covers every address.
+    /// Nor a connection decided before rules are: inbound, the system resolver's DNS, loopback.
+    private static func denyRule(_ identity: AppIdentity, _ flow: FlowFacts, serverName: String?,
+                                 _ snapshot: ProviderConfiguration) -> FlowVerdict? {
+        let config = snapshot.config
+        guard !config.deny.isEmpty else { return nil }
+        var rule = flow.remoteAddress.flatMap { config.denyRule(for: identity, address: $0) }
+            ?? config.anyHostDenyRule(for: identity)
+        for name in [serverName, flow.hostname, flow.dnsName] where rule == nil {
+            guard let host = name.flatMap(normalizeHost) else { continue }
+            rule = config.denyRule(for: identity, host: host)
+        }
+        return rule.map { .drop(reason: denyRuleReason + String($0.line)) }
+    }
+
+    /// What the reason of a flow that a [[deny]] rule drops starts with; the line of the rule's
+    /// header in blackice.toml follows (`deny_rule_line_12`).
+    public static let denyRuleReason = "deny_rule_line_"
+
+    /// What an approval is refused with when a [[deny]] rule of the installed configuration names
+    /// its app and host: the rule would go on dropping the connections, so "Approved" would say
+    /// something that is not so. nil when no rule names the pair, and for a denial. The rule is
+    /// the owner's own writing, loaded with Touch ID, so only taking it out of the file undoes it.
+    /// It is for a person's answer, from the command or the menu: an agent is never asked about
+    /// such a pair, and an answer of its that named one would be refused the same way.
+    public static func denyRuleRefusal(_ request: AnswerRequest, snapshot: ProviderConfiguration?) -> AnswerReply? {
+        guard request.kind == .approve, let config = snapshot?.config, let identity = request.identity,
+              let rule = config.denyRule(for: identity, host: request.host) else { return nil }
+        return AnswerReply(status: .refused, reason: "deny_rule",
+                           message: "line \(rule.line) of blackice.toml denies \(identity.name) → \(request.host): "
+                               + "take that [[deny]] rule out and run blackice start")
     }
 
     /// A rule with hosts = ["*"] for the code `rules` names allows it outright: no host name is
