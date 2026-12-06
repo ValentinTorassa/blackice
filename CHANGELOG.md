@@ -45,7 +45,7 @@ Changed:
   `apple-relay.fastly-edge.com`, `apple-relay.cloudflare.com`), with no pattern, and no other service gets them.
   Besides the certificate checks they are the table's only hosts outside Apple's domains.
 - `blackice status` and the menu say why the answering agent keeps failing when its error was on stdout. They showed
-  the last line of its stderr, and some programs write there nothing: on the Mac from 20 to 29 November one agent's
+  the last line of its stderr, and some programs write nothing there: on the Mac from 20 to 29 November one agent's
   hook exited with status 1 235 times in a row, and all the log had was the status. For a hook that exits with another
   status than 0 or dies of a signal, `hook_no_answer` and `hooks_failing` now carry `stdout_line`, the first 120
   characters of its last line on stdout, printable ASCII only, and the reason shown is the stderr line, else that one,
