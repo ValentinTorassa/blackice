@@ -433,8 +433,11 @@ and each run on a Mac is recorded in [`evidence/`](../evidence/).
   reaching a host on Apple's domains that the table lacked. A second pass over the log of 12 November to 6
   December, for 1.3.0, added 43 services and the hosts 18 entries lacked, and gave Safe Browsing and Private Cloud
   Compute the exact hosts of their relays on other companies' domains, which the agent had approved 23 times and
-  denied 28. Left out though they reached only Apple's domains: the service that runs the owner's shortcuts and two
-  helpers of Safari. Not yet run on a Mac. A service or host missing from the table is still asked about. A
+  denied 28. The same day three more gaps of that log were closed: Shazam's events daemon got its relay (asked about 3
+  times, denied each time), cloudd the two hosts of other companies' storage where it fetched the contents of iCloud
+  files (29 times, as whole hosts), and accountsd, left out until then because it signs in to other providers'
+  accounts, the iTunes Store only. Left out though they reached only Apple's domains: the service that runs the
+  owner's shortcuts and two helpers of Safari. Not yet run on a Mac. A service or host missing from the table is still asked about. A
   service's UDP flow with no host name is still dropped (`no_host`), but for the three daemons that reach link-local
   addresses (see "A loop of dropped connections"), and Apple's CDN answers can fail the address check. The mode also stays on until someone
   switches it with Touch ID: when the demo's window closed early, the Mac kept pausing every new connection.
