@@ -2,6 +2,51 @@
 
 ## Unreleased
 
+Added:
+- `[[deny]]` rules in `blackice.toml`: a refusal that lasts (decided on 6 December 2026). A rule takes the keys of
+  `[[allow]]` (`app` and `team`, or `cdhash`, and `hosts` with names, `*.` patterns, addresses, ranges or `*`), read
+  with the same checks. In ask and block-all the connections it names are dropped at once (`deny_rule_line_N`), with
+  no event, no hook and no lookup, whatever an `[[allow]]` pattern, the Apple services list or an approval says.
+  Accept-all still allows everything, and `blackice report` lists what each rule would drop. A `cdhash` deny counts
+  for an interpreter, where an allow never does. `blackice approve`, from the command or the menu, for an app and host
+  a rule denies is refused with the rule's line. From 1 to 6 December 2026, 178 of the 1,730 questions the agent got
+  on one Mac were for pairs it had denied three times or more and never approved, and 107 more were one AI coding
+  tool's telemetry host, denied each time but one: nothing let the owner write a denial down. Two files are refused,
+  by `validate`, `start` and the daemon: a `[[deny]]` and an `[[allow]]` that share an entry for the same code, and a
+  `[[deny]]` with host names for code an `[[allow]]` gives `hosts = ["*"]`, which lets a connection through before its
+  host is known. Not covered: a TLS connection with no name from the app or from DNS to an address an `[[allow]]`
+  address entry holds, whose server name is never read, and what passes before any rule (inbound, the system
+  resolver's DNS, loopback). 1.2.1 and earlier refuse a file with a `[[deny]]` table.
+- `blackice deny --save`: after the denial, adds a `[[deny]]` rule for that app and host to `blackice.toml` (or
+  `--config PATH`), the way `approve --save` adds its `[[allow]]`. It counts from the next `blackice start`. Not with
+  `--script`: a rule names code and hosts.
+- `blackice status`, `validate` and `start` count the deny rules apart ("2 rules, 1 deny rule"), `blackice report`
+  says their drops in words ("a deny rule (line 12 of blackice.toml)"), and the file `blackice init` writes has a
+  commented `[[deny]]` example.
+- A measurement of sleep and wake, which changes no verdict, no deadline and no hook (decided on 6 December 2026:
+  measure first). The filter writes a `control sleep` and a `control wake` line with what waits then (`pending=3
+  flows=5 held=2`) and lets the sleep go on at once. The daemon registers for system power and writes a `system_power`
+  record in the event log for each message (`can_sleep`, `will_sleep`, `will_not_sleep`, `will_power_on`,
+  `has_powered_on`), with the hooks that run and wait and the power root domain's capabilities, allowing each sleep at
+  once, and a `hook_outside_full_wake` record when a hook starts while the Mac is up without its display. From 1 to 6
+  December 2026 on one Mac, 590 of the 609 events that timed out ended with the Mac asleep, 612 of 1,717 agent runs
+  slept through their wait and were killed at wake, and pmset counted 87 to 140 dark wakes a day; up to 1.2.1 neither
+  the filter nor the daemon was told of a sleep. These lines and records are there to choose what to do about it, and
+  may go in a later release. A daemon that is frozen now delays a sleep by up to 30 s.
+- Ask mode: when the agent that answers fails by itself, the next connected agent answers that connection (decided on
+  6 December 2026: automatic). On 20 and 29 November 2026, 168 of 183 and 169 of 188 events were dropped at their
+  timeout while one agent's hook failed in 200 ms each time and two other agents were connected. When the hook of the
+  agent `answers` names exits with another status, is ended by a signal or prints no answer, the daemon now runs the
+  hook of the next agent in `blackice.toml` for the same event, then the one after it, while at least 10 s of the
+  connection's time are left. The log says `hook_fallback`, and that hook's records have `"fallback": true`. Nothing
+  takes the place of a hook that was refused, whose agent's home changed, that could not start, or that ran out of
+  time. After 3 failures in a row new connections go straight to the next agent, and the first is tried again every 10
+  minutes, when the daemon starts and when the configuration changes; one answer from it ends the run. `blackice
+  status` and the menu go on saying that the agent fails, now with how many connections another agent answered, and
+  `status` says who is next: `Claude Code; when it fails: fx`. A connection the first agent failed on is shown to the
+  next agent's provider too; `fallback = false` under `[agent]` turns this off. With a `timeout_seconds` of 10 or less
+  no other agent has time to start.
+
 Fixed, from the Mac's event log of 12 November to 6 December 2026:
 - An interpreter's script (`app.script` in an event, `--script` in an approval) was read from its arguments in two
   ways that named something that is not a script. `python3 - ARG` reads its script from standard input, and ARG, the
@@ -51,6 +96,31 @@ Changed:
   characters of its last line on stdout, printable ASCII only, and the reason shown is the stderr line, else that one,
   else the reason in words. Until now the log kept nothing of a hook's stdout beyond 24 characters of a line that is
   no answer.
+- A denial lasts longer each time the same app and host are denied again: 10 minutes, then 1 hour, 6 hours and 24
+  hours (decided on 6 December 2026). Until now every denial lasted 10 minutes, and an app that kept trying a host the
+  agent kept refusing was asked about every 10 minutes. A denial while the last one runs, or within a day after it
+  ended, takes the next step. An approval starts the pair over, and so does a new configuration. A person's denial and
+  an agent's climb the same steps; `blackice pending` lists each denial with the command that approves it.
+- A denial no longer runs out while the Mac sleeps: its time counts only while the Mac is awake. Approvals still count
+  the time asleep. Of the 609 events that timed out from 1 to 6 December, 590 did so with the Mac asleep: a 10-minute
+  denial ended during each sleep between two short wakes, so the same pair was asked about again at every wake.
+  Denials and their steps are still kept in memory only: a restart of the extension forgets both.
+- A denial of every script (`blackice deny` with no `--script`) no longer takes the place of one script's denial that
+  lasts longer.
+- `blackice status` says "N apps and hosts, dropped without asking", and `blackice report` says "denied before, not
+  asked again": a denial can be a day old.
+- The event log only grew: on one Mac to 10 MB in 33 days, from 3 November to 6 December 2026. A daemon that starts
+  and finds `events.jsonl` past 20 MiB now sets it aside as `events.1.jsonl` and goes on in a new file; the three
+  latest are kept, up to `events.3.jsonl`, all at mode 0600. It does so after it has read the end of the log, and
+  `blackice status`, the menu, the next daemon and `blackice report` read the end of the log set aside before a file
+  that has just started, so a run of failing hooks keeps its count and no event's hooks run twice. A rotation that
+  cannot be done (a name taken by something that is no log, a directory others can enter) is said once in
+  `daemon.err.log` and changes nothing.
+- The daemon wrote `event log PATH` to stdout at every start, the only line it ever wrote there: one Mac's
+  `daemon.out.log` held 1,238 copies of it. The line goes to stderr with the others.
+- launchd creates `daemon.out.log` and `daemon.err.log` with mode 0644. Their directory is 0700, and the daemon now
+  sets both files to 0600 when it starts.
+- `fault-test.sh` follows a rotation that its own restart of the daemon sets off. Not yet run.
 
 Eval:
 - `integrations/eval`: four more cases with the owner's notes, 16 now, over 55 events: an interpreter with no script
