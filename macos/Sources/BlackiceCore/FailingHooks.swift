@@ -44,13 +44,23 @@ public struct FailingHooks: Equatable, Sendable {
     /// Otherwise as the hook wrote it: it is shown only once made safe for the terminal or the
     /// menu. nil when the log does not say.
     public let reason: String?
+    /// How many events another connected agent's hook answered in the failing one's place since
+    /// the run began (`BlackiceConfig.fallbackHooks`), as far as the log shows: 0 when none did,
+    /// or there is none to do it.
+    public let fallbackAnswered: Int
+    /// The line of the hook that gave the latest of those answers, which the configuration at
+    /// hand may name; nil when there is none.
+    public let fallbackLine: Int?
 
-    public init(count: Int, atLeast: Bool = false, since: Date? = nil, last: Date? = nil, reason: String? = nil) {
+    public init(count: Int, atLeast: Bool = false, since: Date? = nil, last: Date? = nil, reason: String? = nil,
+                fallbackAnswered: Int = 0, fallbackLine: Int? = nil) {
         self.count = count
         self.atLeast = atLeast
         self.since = since
         self.last = last
         self.reason = reason
+        self.fallbackAnswered = fallbackAnswered
+        self.fallbackLine = fallbackLine
     }
 
     /// Whether the latest of them failed less than `shownFor` before `now`, so that `status` and
@@ -100,7 +110,11 @@ public struct FailingHooks: Equatable, Sendable {
     /// it the records it decodes for its recent decisions, so that the stretch is decoded once.
     ///
     /// A run is the `hook_no_answer` records since the last `hook_answer` or `hooks_recovered`,
-    /// leaving out those of a neutral reason. The daemon of 1.0.8 also writes `hooks_failing`, with
+    /// leaving out those of a neutral reason, and those of a hook that ran in the answering
+    /// agent's place (`"fallback": true`), whose answers do not end the run either: the agent is
+    /// as broken as before, and an answer from another one must not hide it. Those answers are
+    /// counted apart (`fallbackAnswered`), with what the daemon's own records say of them, as the
+    /// run's hooks are. The daemon of 1.0.8 also writes `hooks_failing`, with
     /// its own count of the run, the time the run began and the last line the hook wrote to
     /// stderr, with the start of its last line on stdout when it exited with another status or
     /// died of a signal. Neither replaces the other, since either can fall short: the stretch is only the
@@ -126,6 +140,13 @@ public struct FailingHooks: Equatable, Sendable {
         private var since: Date?
         private var last: Date?
         private var reason: String?
+        /// Answers of hooks that ran in the answering agent's place, as the stretch shows them.
+        private var answered = 0
+        /// The most a `hooks_failing` record of the run counted of them beyond those the stretch
+        /// shows up to it.
+        private var answeredBeyond = 0
+        /// The line of the hook that gave the latest of them.
+        private var fallbackLine: Int?
         private var fromStart: Bool
         /// The last line each hook that ran wrote to stderr, by event and hook line, until its
         /// `hook_no_answer` comes.
@@ -143,11 +164,15 @@ public struct FailingHooks: Equatable, Sendable {
                 if let key = hookKey(object), let text = object["stderr"] as? String, let line = lastLine(text) {
                     errors[key] = line
                 }
+            case "hook_answer" where object["fallback"] as? Bool == true:
+                answered += 1
+                fallbackLine = object["hook_line"] as? Int ?? fallbackLine
             case "hook_answer", "hooks_recovered":
                 self = Tally(fromStart: true)
             case "hooks_failing":
                 guard let counted = object["count"] as? Int, counted > 0 else { return }
                 beyond = max(beyond, counted - count)
+                answeredBeyond = max(answeredBeyond, (object["fallback_answered"] as? Int ?? 0) - answered)
                 if counted >= count { whole = true }
                 since = earliest(since, (object["since"] as? String).flatMap(FailingHooks.date))
                 last = Self.time(object) ?? last
@@ -158,6 +183,7 @@ public struct FailingHooks: Equatable, Sendable {
                     ?? (object["stdout_line"] as? String).flatMap(lastLine) ?? reason
                     ?? (object["reason"] as? String).flatMap(lastLine).map { describe($0) }
             case "hook_no_answer":
+                guard object["fallback"] as? Bool != true else { return }
                 guard let why = object["reason"] as? String, !neutralReasons.contains(why) else { return }
                 let time = Self.time(object)
                 count += 1
@@ -175,7 +201,8 @@ public struct FailingHooks: Equatable, Sendable {
         public func run(minimum: Int = FailingHooks.threshold) -> FailingHooks? {
             let total = count + beyond
             guard total > 0, total >= minimum else { return nil }
-            return FailingHooks(count: total, atLeast: !fromStart && !whole, since: since, last: last, reason: reason)
+            return FailingHooks(count: total, atLeast: !fromStart && !whole, since: since, last: last, reason: reason,
+                                fallbackAnswered: answered + answeredBeyond, fallbackLine: fallbackLine)
         }
 
         private func earliest(_ known: Date?, _ other: Date?) -> Date? {

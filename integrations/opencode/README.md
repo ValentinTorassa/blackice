@@ -177,5 +177,6 @@ writes the hook, so it stops at these; a sign-in that lapses later fails each ev
 - **opencode upgrades.** `OPENCODE_CONFIG_CONTENT`, the permission names, `XDG_CONFIG_HOME` and `--standalone` are
   opencode 2.2.5's. An upgrade that renames one may turn something back on. Run the eval again after upgrading.
 - **Usage limits.** A plan that hits its limit answers with an error, and every connection is denied at its
-  deadline until the limit resets. The same goes for a key that expires or a balance that runs out.
+  deadline until the limit resets. The same goes for a key that expires or a balance that runs out. With another
+  agent connected, that one answers in its place (`fallback` under `[agent]`).
 - **Several at once.** The daemon runs up to 4 hooks at once, so up to 4 opencode processes share one database.

@@ -298,7 +298,12 @@ public enum MenuPresentation {
         // configuration, while the latest failed within `refusedHookWindow`, and how long ago.
         if case .on(_, let hooks) = snapshot.filter, hooks > 0, snapshot.mode == .ask, let failing = context.failingHooks,
            failing.isRecent(at: now) {
-            entries.append(MenuEntry(.note, key: "hooks.failing", title: failingLine(failing),
+            // The one other agent with a hook is the one that answers in the failing one's place.
+            let others = snapshot.answering.map { answering in
+                answering.agents.filter { Answerer.agent($0) != answering.answerer }
+            } ?? []
+            entries.append(MenuEntry(.note, key: "hooks.failing",
+                                     title: failingLine(failing, answeredBy: others.count == 1 ? others[0].title : nil),
                                      detail: short(failing.last, now: now)))
         }
         // `blackice stop`, with Touch ID: the quit item below leaves the filter running, and
@@ -359,9 +364,13 @@ public enum MenuPresentation {
 
     /// Hooks that keep giving no answer, on one line: "Hooks failing (297 in a row): fx ask: API
     /// request failed · HTTP 502 · insufficient_f…". The reason is the hook's own stderr, which
-    /// any program can write, so it is cleaned as an app name is and cut to the line.
-    static func failingLine(_ failing: FailingHooks) -> String {
-        let count = (failing.atLeast ? "at least " : "") + "\(failing.count) in a row"
+    /// any program can write, so it is cleaned as an app name is and cut to the line. When another
+    /// connected agent answered events in the failing one's place, the count says so before the
+    /// reason, where the cut does not reach it: "Hooks failing (4 in a row; Codex answered 212)",
+    /// with "another agent" when `answeredBy` names none.
+    static func failingLine(_ failing: FailingHooks, answeredBy: String? = nil) -> String {
+        var count = (failing.atLeast ? "at least " : "") + "\(failing.count) in a row"
+        if failing.fallbackAnswered > 0 { count += "; \(answeredBy ?? "another agent") answered \(failing.fallbackAnswered)" }
         return MenuText.clean("Hooks failing (\(count))" + (failing.reason.map { ": " + $0 } ?? ""), limit: MenuText.lineLimit)
     }
 

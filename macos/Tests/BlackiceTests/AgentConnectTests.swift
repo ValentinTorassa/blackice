@@ -387,6 +387,7 @@ struct AgentConnectTests {
         #expect(both.hasSuffix("\n[agent]\nanswers = \"fx\"\n"))
         #expect(fxConfig.answering == Answering(agents: [.claudeCode, .fx], answerer: .agent(.fx)))
         #expect(back.stdout.contains("  ✓ answers = \"fx\"; claude-code stays connected: blackice mode ask --agent claude-code"))
+        #expect(back.stdout.contains("  When fx fails, claude-code answers in its place; fallback = false under [agent] turns that off."))
 
         // Claude Code again: its hook stays as it is, and answers names it.
         let other = connectClaude(home, config: config, mac: mac, system: system)
