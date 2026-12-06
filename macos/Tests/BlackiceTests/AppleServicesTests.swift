@@ -6,8 +6,8 @@ import Testing
 // [[allow]] rules with hosts = ["*"].
 
 /// Code that runs commands or fetches URLs for someone else. None of it may be in the table.
-/// Identifiers read with `codesign -dv` on macOS 27.0.1.
-private let generalPurpose = [
+/// Identifiers read with `codesign -dv` on macOS 27.0.1. ApplePeersTests reads it too.
+let generalPurpose = [
     "com.apple.curl", "com.apple.nscurl", "com.apple.python3", "com.apple.perl", "com.apple.perl5", "com.apple.ruby",
     "com.apple.bash", "com.apple.zsh", "com.apple.sh", "com.apple.dash", "com.apple.ksh", "com.apple.csh",
     "com.apple.ssh", "com.apple.scp", "com.apple.sftp", "com.apple.ssh-keyscan", "com.apple.nc", "com.apple.git",

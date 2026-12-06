@@ -153,8 +153,9 @@ With `apple_services = true`, the default, a built-in list lets macOS's own serv
 - trustd and ocspd, which check certificates, may reach Apple and the main certificate authorities (DigiCert, Entrust, Let's Encrypt, Sectigo, GlobalSign, GoDaddy, Google, Amazon and Microsoft), not any host.
 - Safari's Safe Browsing service and Private Cloud Compute send their requests through relays that other companies run, so that Apple does not see who asks. Each of the two may reach its own relays, by their exact host names (`ohttp-relay1.fastly-edge.com`, `apple-relay.fastly-edge.com`, `apple-relay.cloudflare.com`), and no other service may.
 - A service missing from the list is asked about, or dropped in block-all. So is an account for another provider, such as a Google calendar synced by `com.apple.dataaccess.dataaccessd`, which needs its own rule.
+- Three of Apple's daemons also reach link-local addresses (`fe80::/10`) without a rule: `identityservicesd`, `rapportd` and `universalcontrol`, which connect the Mac to your iPhone and other nearby devices for Continuity. Those connections carry no host name, so an agent has nothing to judge them by, and while they are dropped whatever needs the iPhone stops working. macOS does not tell the filter which interface a link-local address is on, so for those three daemons this covers any device on any network the Mac is on, not only your own. The log shows them as `apple_service;link_local`.
 
-`apple_services = false` turns the list off. In block-all, iCloud, updates and push notifications then stop until you add rules for them.
+`apple_services = false` turns the list off, and the link-local allowance with it. In block-all, iCloud, updates and push notifications then stop until you add rules for them.
 
 ## Hooks
 
