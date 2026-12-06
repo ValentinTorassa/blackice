@@ -11,6 +11,8 @@
   The daemon takes no --config: its hooks and timeout come from the configuration that
   `blackice start` saved, which it gets from the network extension. launchd's copies of
   stdout and stderr go to BLACKICE_LOGS; the event log is events.jsonl in the same directory.
+  The daemon writes its own lines to stderr, sets both files to mode 0600 when it starts, and
+  keeps up to three older event logs beside the current one (events.1.jsonl to events.3.jsonl).
   The label is provisional, like the bundle identifiers.
 -->
 <plist version="1.0">

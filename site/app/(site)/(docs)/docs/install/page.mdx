@@ -150,7 +150,7 @@ $ blackice stop
 $ rm -rf /Applications/Blackice.app ~/.local/bin/blackice
 ```
 
-Quit the menu first if it is open. `stop` asks for Touch ID and removes the filter and its extension; macOS then asks you to confirm removing the extension in a dialog of its own. It needs no network. With Homebrew, run `brew uninstall --cask blackice` in place of `rm`, after `blackice stop`: Homebrew cannot remove the extension. Removing the app needs App Management for Terminal (System Settings → Privacy & Security → App Management). `systemextensionsctl list` may show the extension waiting to uninstall until the next restart. Your settings and logs, the logs of `blackice run` included, stay; to remove them too: `rm -rf ~/.config/blackice ~/Library/Logs/blackice`.
+Quit the menu first if it is open. `stop` asks for Touch ID and removes the filter and its extension; macOS then asks you to confirm removing the extension in a dialog of its own. It needs no network. With Homebrew, run `brew uninstall --cask blackice` in place of `rm`, after `blackice stop`: Homebrew cannot remove the extension. Removing the app needs App Management for Terminal (System Settings → Privacy & Security → App Management). `systemextensionsctl list` may show the extension waiting to uninstall until the next restart. Your settings and logs, the logs of `blackice run` included, stay; to remove them too: `rm -rf ~/.config/blackice ~/Library/Logs/blackice`. The event log there, `events.jsonl`, is set aside past 20 MiB when the daemon starts, and three older ones are kept (`events.1.jsonl` to `events.3.jsonl`).
 
 ## Rollback
 

@@ -53,15 +53,31 @@ public enum ReceivedEvents {
     }
 
     /// The `event_received` records of the log at `url` stamped in `window`. The log is read from
-    /// its end back, `chunkBytes` at a time, until a record from before the window. nil when there
-    /// is no log, or it cannot be read.
+    /// its end back, `chunkBytes` at a time, until a record from before the window. A log that
+    /// starts inside the window is one the daemon started since (`EventLog.rotate`), and the count
+    /// goes on in the logs it set aside, the newest first. nil when there is no log, or it cannot
+    /// be read.
     public static func count(url: URL, in window: ClosedRange<Date>, chunkBytes: Int = ReceivedEvents.chunkBytes) -> Int? {
+        guard var total = tally(file: url, in: window, chunkBytes: chunkBytes) else { return nil }
+        for number in 1...EventLog.rotatedFiles where !total.reachedStart {
+            // One that is not there, or cannot be read, ends the count with what it has: the
+            // check it is for errs toward saying nothing.
+            guard let older = tally(file: EventLog.rotated(url, number), in: window, chunkBytes: chunkBytes) else { break }
+            total.received += older.received
+            total.reachedStart = older.reachedStart
+        }
+        return total.received
+    }
+
+    /// What the file at `url` holds for `window`, read from its end back until a record from
+    /// before the window; nil when it is not a regular file that can be read.
+    private static func tally(file url: URL, in window: ClosedRange<Date>, chunkBytes: Int) -> Tally? {
         let descriptor = open(url.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
         guard descriptor >= 0 else { return nil }
         defer { close(descriptor) }
         var info = stat()
         guard fstat(descriptor, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else { return nil }
-        var received = 0
+        var total = Tally()
         var offset = info.st_size
         // The start of the chunk read last, up to its first newline: the end of a line that
         // began in the chunk before it.
@@ -78,10 +94,13 @@ public enum ReceivedEvents {
             carried = offset > 0 ? lines.removeFirst() : Data()
             if carried.count > maximumLineBytes { carried = Data() }
             let tally = tally(lines, in: window)
-            received += tally.received
-            if tally.reachedStart { break }
+            total.received += tally.received
+            if tally.reachedStart {
+                total.reachedStart = true
+                break
+            }
         }
-        return received
+        return total
     }
 
     /// The log's time stamps: ISO 8601 in UTC, with milliseconds.

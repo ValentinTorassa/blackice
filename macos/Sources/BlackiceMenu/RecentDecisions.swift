@@ -54,7 +54,9 @@ public struct EventLogSummary: Equatable, Sendable {
 }
 
 /// Reads ~/Library/Logs/blackice/events.jsonl. Only the end of the file is read, and it is read
-/// again only when its size or modification time changes.
+/// again only when its size or modification time changes. With a log the daemon has just started,
+/// the end of the one it set aside comes first (`EventLogTail`), so the decisions shown do not go
+/// when the log is rotated.
 public final class RecentDecisions {
     /// How much of the end of the log is read: some hundred records, a few dozen events.
     public static let tailBytes = 65_536
@@ -75,11 +77,8 @@ public final class RecentDecisions {
         guard fstat(descriptor, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else { return EventLogSummary() }
         if stamp == nil || stamp?.size != info.st_size || stamp?.modified.tv_sec != info.st_mtimespec.tv_sec
             || stamp?.modified.tv_nsec != info.st_mtimespec.tv_nsec {
-            let start = max(0, info.st_size - off_t(Self.tailBytes))
-            guard lseek(descriptor, start, SEEK_SET) == start else { return EventLogSummary() }
-            let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: false)
-            let data = (try? handle.read(upToCount: Self.tailBytes)) ?? Data()
-            cached = Self.parse(data, partialFirstLine: start > 0, limit: 32)
+            guard let tail = EventLogTail.read(url, bytes: Self.tailBytes) else { return EventLogSummary() }
+            cached = Self.parse(tail.data, partialFirstLine: tail.partial, limit: 32)
             stamp = (info.st_size, info.st_mtimespec)
         }
         return EventLogSummary(decisions: Array(cached.decisions.prefix(limit)), hookRefused: cached.hookRefused,

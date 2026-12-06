@@ -413,7 +413,20 @@ registered_since() {
         END {exit !found}' "$STREAM"
 }
 event_offset() { if [[ -f "$EVENTS" ]]; then stat -f %z "$EVENTS"; else echo 0; fi; }
-slice() { if [[ -f "$EVENTS" ]]; then tail -c +"$(($1 + 1))" "$EVENTS" > "$2"; else : > "$2"; fi; }
+# The event log from OFFSET on. A daemon that starts sets a log past 20 MiB aside as events.1.jsonl
+# and goes on in a new file, and this test starts the daemon more than once: an offset past the
+# end of the log is one into the log set aside, and what follows it is the whole new one.
+slice() {  # OFFSET FILE
+    local aside="${EVENTS%.jsonl}.1.jsonl"
+    : > "$2"
+    [[ -f "$EVENTS" ]] || return 0
+    if (( $1 > $(stat -f %z "$EVENTS") )) && [[ -f "$aside" ]]; then
+        tail -c +"$(($1 + 1))" "$aside" > "$2"
+        cat "$EVENTS" >> "$2"
+    else
+        tail -c +"$(($1 + 1))" "$EVENTS" > "$2"
+    fi
+}
 settle() {  # OFFSET FILE HOST SECONDS: re-reads the event log until HOST's event has settled
     local deadline=$((SECONDS + $4)) ev
     while :; do
