@@ -27,6 +27,10 @@ public enum HookAnswer: Equatable, Sendable {
     public static let maximumOutputBytes = 65_536
     /// How much of an unrecognized line the event log keeps. The line is model output.
     public static let shownPrefixCharacters = 24
+    /// How much the event log keeps of the last line a hook wrote to stdout before it failed by
+    /// itself (`failedLinePrefix`). That line is the program's error more often than model output,
+    /// and an error is no use cut at 24 characters.
+    public static let failedLineCharacters = 120
 
     /// Why a hook's output holds no answer.
     public enum Missing: Error, Equatable, Sendable {
@@ -73,6 +77,22 @@ public enum HookAnswer: Equatable, Sendable {
         return lines.count >= 2 ? shown(lines[lines.count - 2]) : nil
     }
 
+    /// The start of the last non-empty line a hook wrote to stdout, for a hook that exited with
+    /// another status than 0 or died of a signal: some programs say why they failed there and
+    /// write nothing to stderr. On the Mac from 20 to 29 November 2026 one agent's hook exited with
+    /// status 1 in about 200 ms, 235 times in a row, with nothing on stderr, and all the log could
+    /// say was the status. Escape sequences are taken out first (`FailingHooks.withoutEscapes`),
+    /// then the line is shown as an unrecognized one is, printable ASCII only, cut to
+    /// `failedLineCharacters`. nil when there is no such line, and when the output went past what
+    /// the daemon reads, since its last line is then not known.
+    public static func failedLinePrefix(_ output: Data, truncated: Bool) -> String? {
+        guard !truncated else { return nil }
+        let lines = String(decoding: output, as: UTF8.self).split(whereSeparator: \.isNewline)
+            .map { FailingHooks.withoutEscapes(String($0)).trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        return lines.last.map { shown($0, characters: failedLineCharacters) }
+    }
+
     /// Each line of the output, trimmed of the whitespace around it, without the empty ones. Any
     /// line break ends a line. Swift reads "\r\n" as one Character, so splitting on "\n" alone
     /// would miss it.
@@ -84,10 +104,10 @@ public enum HookAnswer: Equatable, Sendable {
 
     /// The first characters of a line, printable ASCII only (anything else becomes "?"), with "…"
     /// when it was longer.
-    static func shown(_ line: String) -> String {
-        let kept = line.unicodeScalars.prefix(shownPrefixCharacters)
+    static func shown(_ line: String, characters: Int = shownPrefixCharacters) -> String {
+        let kept = line.unicodeScalars.prefix(characters)
             .map { (0x20...0x7E).contains($0.value) ? Character($0) : "?" }
-        return String(kept) + (line.unicodeScalars.count > shownPrefixCharacters ? "…" : "")
+        return String(kept) + (line.unicodeScalars.count > characters ? "…" : "")
     }
 }
 
