@@ -84,11 +84,19 @@ Changed:
   Software Update's other pieces and others, each to the hosts it was seen at. They were 226 of the 1,730 questions of
   1 to 6 December, nearly all approved. Left out though they reached only Apple's domains: the service that runs the
   owner's shortcuts, which fetch any URL, and two helpers of Safari.
-- Safari's Safe Browsing service and Private Cloud Compute reach the relays they send their requests through, on other
-  companies' domains, where the agent had approved them 23 times and denied them 28 (decided on 6 December 2026). Each
-  of the two gets the exact relay hosts it was seen to use (`ohttp-relay1.fastly-edge.com`,
-  `apple-relay.fastly-edge.com`, `apple-relay.cloudflare.com`), with no pattern, and no other service gets them.
-  Besides the certificate checks they are the table's only hosts outside Apple's domains.
+- Safari's Safe Browsing service, Private Cloud Compute and Shazam's events daemon reach the relays they send their
+  requests through, on other companies' domains (decided on 6 December 2026): the agent had approved them 23 times and
+  denied them 28 for the first two, and denied the third's the 3 times it was asked. Each of the three gets the exact
+  relay hosts it was seen to use (`ohttp-relay1.fastly-edge.com`, `apple-relay.fastly-edge.com`,
+  `apple-relay.cloudflare.com`), with no pattern, and no other service gets them.
+- cloudd reaches the two hosts where it was seen fetching the contents of iCloud files from other companies' storage,
+  `gcs-us-00003.content-storage-download.googleapis.com` and `us-std-00001.s3.dualstack.us-east-1.amazonaws.com`, as
+  whole hosts: 29 questions from 5 November to 6 December, 16 of them denied and 8 timed out. Files kept under another
+  name there are still asked about. With the relays and the certificate checks' hosts they are the table's only hosts
+  outside Apple's domains. cloudd also reaches `publicassets.cdn-apple.com`, where it was asked about once.
+- accountsd, which signs in to the accounts of other providers and was left out of the table for it, reaches the
+  iTunes Store (`*.itunes.apple.com`), where it was asked about twice on 4 December, and nothing else: an account of
+  another provider still needs a rule.
 - `blackice status` and the menu say why the answering agent keeps failing when its error was on stdout. They showed
   the last line of its stderr, and some programs write nothing there: on the Mac from 20 to 29 November one agent's
   hook exited with status 1 235 times in a row, and all the log had was the status. For a hook that exits with another
