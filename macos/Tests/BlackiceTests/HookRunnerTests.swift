@@ -656,7 +656,13 @@ struct HookRunnerTests {
                 if case .started = update { progress.append("started") }
             }
             let result = try #require(results.first)
-            #expect(result.outcome == .refused(found: "apple/com.apple.sh"), "\(expected)")
+            // /bin/sh starts the shell it stands for (bash) in its own place. Where the kernel does not
+            // check, the program runs until the check by PID, which then finds either of the two: on
+            // 6 December 2026 it found bash in one of ten starts on CI's runner. Neither is the hook's
+            // code, and both are refused.
+            #expect(result.outcome == .refused(found: "apple/com.apple.sh")
+                    || (!HookRunner.kernelChecksLaunch && result.outcome == .refused(found: "apple/com.apple.bash")),
+                    "\(expected): \(result.outcome)")
             #expect(result.answer == nil && result.stdout.isEmpty)
             #expect(progress.items.isEmpty)
         }
