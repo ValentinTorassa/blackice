@@ -9,7 +9,9 @@ import Foundation
 //   from the system resolver. The built-in table of macOS services (AppleServices) counts like a
 //   rule unless blackice.toml turns it off, a rule with hosts = ["*"] allows everything its app
 //   does, with no host or address check, and an address or CIDR entry allows the addresses it
-//   holds, by address;
+//   holds, by address. With that table on, three of Apple's daemons also reach a link-local
+//   address (fe80::/10) with no rule: the link to the owner's other devices
+//   (AppleServices.peers, `apple_service;link_local`);
 // - ask allows what block-all allows, plus what a current approval names (with the same address
 //   check), and pauses the rest to ask, but drops an app and host denied in the last 10 minutes
 //   (`denied;remembered`) instead of asking again. Ad hoc signed code has no signing identity,
@@ -246,6 +248,7 @@ public enum FilterPolicy {
         let rules = aside.isEmpty ? identity : nil
         guard flow.internetSocket else { return .drop(reason: "unsupported_socket") }
         if let verdict = anyHost(rules, snapshot) ?? byAddressRule(rules, flow, snapshot) { return verdict }
+        if let verdict = applePeer(identity, flow, snapshot) { return verdict }
         let tls = flow.tcp && flow.port == tlsPort
         if let raw = flow.hostname {
             guard let host = normalizeHost(raw) else { return .drop(reason: "hostname_invalid") }
@@ -296,6 +299,7 @@ public enum FilterPolicy {
             }
             let rules = aside.isEmpty ? identity : nil
             if let verdict = anyHost(rules, snapshot) ?? byAddressRule(rules, flow, snapshot) { return verdict }
+            if let verdict = applePeer(identity, flow, snapshot) { return verdict }
             // Encrypted Client Hello (ECH): the server name in the clear is then the provider's
             // public front end (cloudflare-ech.com, say), and the site the connection reaches is
             // in the encrypted inner hello, which blackice cannot read. The outer name is judged
@@ -357,6 +361,22 @@ public enum FilterPolicy {
         guard let rules, let address = flow.remoteAddress,
               let rule = snapshot.config.addressRule(for: rules, address: address) else { return nil }
         return .allow(reason: "rule_line_\(rule.line);address")
+    }
+
+    /// One of Apple's daemons that talk to the owner's other devices (`AppleServices.peers`), to a
+    /// link-local address: allowed by that address, in ask and block-all, unless blackice.toml
+    /// turns the Apple services table off. Like a rule's address entry, it is checked before
+    /// anything looks at the host: TCP or UDP, on any port, with or without a host name, with no
+    /// lookup, and on the TLS port with no server name read, since nothing names what answers at
+    /// such an address. The flow gives the address no interface, so this covers it on every link.
+    /// Only Apple's own code: the same identifier with a Team ID is asked about or dropped like
+    /// any app.
+    private static func applePeer(_ identity: AppIdentity, _ flow: FlowFacts,
+                                  _ snapshot: ProviderConfiguration) -> FlowVerdict? {
+        guard snapshot.config.appleServices, case .signed(let signing) = identity,
+              AppleServices.reachesPeers(signing), flow.internetSocket,
+              flow.remoteAddress?.isLinkLocal == true else { return nil }
+        return .allow(reason: "apple_service;link_local")
     }
 
     /// Ask mode, a TCP flow with no name: no host name from the system, not exactly one name from

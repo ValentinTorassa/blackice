@@ -14,6 +14,10 @@
 // A flow it allows is logged with the reason `apple_service`. Rules come first, so a rule's line
 // still shows in the log when a rule also covers the flow.
 //
+// Beside the table, three of Apple's daemons reach the owner's other devices at link-local
+// addresses with no rule and no host name (`peers`, at the end of this file), logged as
+// `apple_service;link_local`. The same switch turns both off.
+//
 // Never here: code that runs commands or fetches URLs on someone else's behalf. curl, nscurl,
 // python3, perl, ruby, the shells, ssh, scp, nc, git, osascript, Safari, WebKit's networking process
 // and nsurlsessiond (which downloads for any app) are left out, and AppleServicesTests checks it. An
@@ -225,5 +229,42 @@ public enum AppleServices {
     public static func allows(_ identity: SigningIdentity, host: String) -> Bool {
         guard identity.teamID == nil, let patterns = table[identity.signingID] else { return false }
         return patterns.contains { $0.matches(host) }
+    }
+
+    // MARK: - The owner's other devices
+
+    /// Apple's daemons that talk to the owner's other devices over the link between them, at a
+    /// link-local IPv6 address (fe80::/10) and with no host name: identityservicesd, the identity
+    /// service that carries iMessage, FaceTime and Continuity's messages between one account's
+    /// devices; rapportd, the connection between nearby devices of one account; and
+    /// universalcontrol, one keyboard and pointer across them. In ask and block-all their flows to
+    /// such an address pass with no rule (`FilterPolicy`, `apple_service;link_local`): TCP or UDP,
+    /// on any port, with or without a host name. Nothing can be looked up for such a flow, so
+    /// nothing is: the address is the destination, as for an address entry of a rule.
+    ///
+    /// Mac: the event log from 12 November to 6 December 2026, in ask mode. identityservicesd
+    /// reached a link-local address on port 1024 757 times: the agent denied it 301 times, 451
+    /// timed out, most of them with the Mac asleep, and 5 were approved. rapportd did about 40
+    /// times and universalcontrol about 48, on ephemeral ports, mostly approved. It is the link
+    /// to the owner's iPhone and to nearby devices (Continuity), and while it was dropped whatever
+    /// needs the iPhone did not work. An agent has nothing to judge such a connection by: no
+    /// host name, and an address that only says "a device on some link of this Mac". Up to 1.2.1
+    /// whether it should pass was not decided (docs/plan.md, "A loop of dropped connections").
+    ///
+    /// What it covers is wider than the iPhone's link: macOS gives a flow's link-local destination
+    /// no interface (`IPAddress.destination`), so the filter cannot tell that link from another,
+    /// and each of the three reaches any host on any link the Mac is on, such as another machine
+    /// on the same Wi-Fi. Only fe80::/10: a link-local address goes through no router. Their
+    /// connections to any other address are decided as before, the table's hosts for
+    /// identityservicesd included. No other code is here, and none that runs commands or fetches
+    /// URLs for someone else may be (ApplePeersTests checks it).
+    static let peers: Set<String> = [
+        "com.apple.identityservicesd", "com.apple.rapportd", "com.apple.universalcontrol",
+    ]
+
+    /// Whether this code is one of `peers`. Apple platform code only: the same identifier with a
+    /// Team ID is someone else's.
+    public static func reachesPeers(_ identity: SigningIdentity) -> Bool {
+        identity.teamID == nil && peers.contains(identity.signingID)
     }
 }
