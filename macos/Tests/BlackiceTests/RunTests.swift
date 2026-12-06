@@ -478,6 +478,10 @@ struct RunTallyTests {
     @Test func aCommandThatOpenedNothingSaysSoOnce() {
         let none = RunTally().lines(program: "true", status: 0, signal: 0, logPath: "x", lost: 0, failure: nil)
         #expect(none == ["blackice: true exited with status 0: no connections", "  Log: x"])
+        // With nothing to log the empty file is removed, and the summary names no path.
+        let noLog = RunTally().lines(program: "true", status: 0, signal: 0, logPath: nil, lost: 0, failure: nil)
+        #expect(noLog == ["blackice: true exited with status 0: no connections",
+                          "  No log was kept: there was nothing to write in it."])
         // Only this Mac: the loopback line below says what there was.
         var tally = RunTally()
         tally.add(record(1, host: nil, ip: "127.0.0.1", port: 8080, loopback: true))
@@ -540,6 +544,21 @@ struct RunCommandTests {
         #expect(!log.write(record(3)))
         let text = try String(contentsOfFile: log.path, encoding: .utf8)
         #expect(text.hasSuffix("\n") && text.split(separator: "\n").count == 2)
+    }
+
+    /// A log is empty until its first record, and an empty one is removed when the command ends:
+    /// on the Mac, 60 of 104 logs were files with nothing in them.
+    @Test func aLogWithNoRecordIsEmptyAndCanGo() throws {
+        let home = try temporaryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let empty = try RunLogFile.create(home: home, program: "true", now: Date(timeIntervalSince1970: 0))
+        #expect(empty.isEmpty && FileManager.default.fileExists(atPath: empty.path))
+        empty.remove()
+        #expect(!FileManager.default.fileExists(atPath: empty.path))
+        let used = try RunLogFile.create(home: home, program: "curl", now: Date(timeIntervalSince1970: 1))
+        #expect(used.write(record(1)) && !used.isEmpty)
+        used.close()
+        #expect(FileManager.default.fileExists(atPath: used.path))
     }
 }
 

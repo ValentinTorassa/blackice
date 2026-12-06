@@ -125,10 +125,15 @@ public enum RunCommand {
             collector.drain(scope, channel)
         } while Date() < quietUntil && collector.failure == nil && collector.logFailure == nil
         channel.end(scope)
-        log.close()
+        // A command that opened no connection leaves no file: on the Mac on 6 December 2026, 60 of
+        // the 104 logs in the folder were empty. A log that is empty because the filter's records
+        // stopped coming, or could not be written, stays, and the summary says why it is empty.
+        let nothingLogged = log.isEmpty && collector.failure == nil && collector.logFailure == nil
+        if nothingLogged { log.remove() } else { log.close() }
         let signal = status & 0x7f
         let code = signal == 0 ? (status >> 8) & 0xff : 128 + signal
-        collector.tally.lines(program: name, status: code, signal: signal, logPath: Describe.path(log.path, home: home.path),
+        collector.tally.lines(program: name, status: code, signal: signal,
+                              logPath: nothingLogged ? nil : Describe.path(log.path, home: home.path),
                               lost: collector.lost, failure: collector.failure, logFailure: collector.logFailure)
             .forEach(output.stderr)
         return code
@@ -272,7 +277,10 @@ final class RunLogFile {
         descriptor = -1
     }
 
-    /// A log nothing was written to: the command never ran.
+    /// Whether no record was written.
+    var isEmpty: Bool { whole == 0 }
+
+    /// A log nothing was written to: the command never ran, or opened no connection.
     func remove() {
         close()
         unlink(path)
@@ -335,7 +343,7 @@ public struct RunTally: Equatable {
     /// answer", then a line per host, the most used first, at most `limit`. A command that opened
     /// none: "true exited with status 0: no connections", or "no connections to other hosts" when
     /// it only talked to this Mac.
-    public func lines(program: String, status: Int32, signal: Int32, logPath: String, lost: Int, failure: String?,
+    public func lines(program: String, status: Int32, signal: Int32, logPath: String?, lost: Int, failure: String?,
                       logFailure: String? = nil, limit: Int = 12) -> [String] {
         let ended = signal == 0 ? "\(program) exited with status \(status)" : "\(program) was ended by signal \(signal)"
         let outside = flows.values.filter { !$0.loopback }
@@ -375,7 +383,8 @@ public struct RunTally: Equatable {
         if let logFailure {
             lines.append("  The log could not be written (\(Describe.terminalSafe(logFailure))); it ends there, and the lines above count only what is in it.")
         }
-        lines.append("  Log: \(logPath)")
+        // No path: there was nothing to log, and the empty file was removed.
+        lines.append(logPath.map { "  Log: \($0)" } ?? "  No log was kept: there was nothing to write in it.")
         return lines
     }
 }
