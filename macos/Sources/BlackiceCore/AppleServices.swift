@@ -34,7 +34,7 @@
 //   example), or kept alone where the service needs no other ("only that host"). An iCloud host
 //   that starts with pNNN- names the account's partition (p404 on that Mac), which differs between
 //   accounts, so an entry that saw one takes *.icloud.com. "Mac (12 November–6 December 2026)" is
-//   the second pass over that log, for 1.2.2: in those weeks the agent was asked about 43 services
+//   the second pass over that log, for 1.3.0: in those weeks the agent was asked about 43 services
 //   that reached only Apple's domains and were not here, and about hosts on Apple's domains that
 //   18 entries did not list, 226 of the 1,730 questions of 1 to 6 December. It approved nearly all
 //   of them, and the rest timed out while the Mac slept.
@@ -49,7 +49,7 @@
 // Relays: Safe Browsing and Private Cloud Compute send their requests through a relay that another
 // company runs (Oblivious HTTP), so that Apple does not learn who asks, and the relay's host is on
 // that company's domain. From 12 November to 6 December 2026 the agent approved those hosts 23
-// times and denied them 28. Since 1.2.2 each of the two services gets the exact relay hosts it was
+// times and denied them 28. Since 1.3.0 each of the two services gets the exact relay hosts it was
 // seen to use, with no pattern, and no other service gets them (decided on 6 December 2026): a
 // third service seen at one of them twice is still asked about. Besides the certificate checks
 // they are the only hosts here outside Apple's domains, and AppleServicesTests holds the list.
@@ -313,7 +313,7 @@ public enum AppleServices {
         // location services (geod's), for the places of photos.
         ("com.apple.photoanalysisd", ["bag.itunes.apple.com", "*.ls.apple.com"]),
         // Mac (0.3 runs, 3–4 November 2026): gateway-oblivious.apple.com. Private Cloud Compute. It also
-        // reaches its two relays, which are not on Apple's domains and were asked about until 1.2.2 (see
+        // reaches its two relays, which are not on Apple's domains and were asked about until 1.3.0 (see
         // "Relays" at the top of this file). Only those hosts.
         ("com.apple.privatecloudcomputed", ["gateway-oblivious.apple.com", "apple-relay.fastly-edge.com",
                                             "apple-relay.cloudflare.com"]),

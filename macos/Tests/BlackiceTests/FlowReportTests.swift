@@ -162,7 +162,7 @@ struct FlowReportTests {
     }
 
     /// A connection held for its hello that stayed quiet for 2 minutes is counted apart from the
-    /// drops since 1.2.2, by app: on the Mac such connections had no socket left, and the report
+    /// drops since 1.3.0, by app: on the Mac such connections had no socket left, and the report
     /// counted them among what blackice cut. A hello that started and did not finish in time is
     /// still a drop.
     @Test func quietConnectionsAreCountedApartFromTheDrops() {
