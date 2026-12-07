@@ -20,20 +20,23 @@ let generalPurpose = [
     "com.apple.mDNSResponder",
 ]
 
-/// Apple's services that sign in to or sync the accounts a user adds for other providers. Not in
-/// the table: those need a rule.
-private let thirdPartyAccounts = ["com.apple.accountsd", "com.apple.accountsd.accountsd"]
-
 /// Apple's own domains, its top-level domain `apple` among them. Only the certificate services
-/// may list others, and the two services below their relays.
+/// may list others, the three services below their relays, and cloudd its storage hosts.
 private let appleDomains = ["apple.com", "icloud.com", "icloud-content.com", "apple-cloudkit.com", "cdn-apple.com",
                             "mzstatic.com", "aaplimg.com", "apple-dns.net", "ls4-apple.com.akadns.net", "apple"]
 private let certificateServices: Set = ["com.apple.trustd", "com.apple.ocspd"]
-/// The relays of Safe Browsing and Private Cloud Compute, on the domains of the companies that
-/// run them: each service's own, as whole hosts, and nobody else's.
+/// The relays of Safe Browsing, Private Cloud Compute and Shazam's events daemon, on the domains of
+/// the companies that run them: each service's own, as whole hosts, and nobody else's.
 private let relays: [String: Set<String>] = [
     "com.apple.Safari.SafeBrowsing": ["ohttp-relay1.fastly-edge.com", "apple-relay.cloudflare.com"],
     "com.apple.privatecloudcomputed": ["apple-relay.fastly-edge.com", "apple-relay.cloudflare.com"],
+    "com.apple.shazameventsd": ["apple-relay.cloudflare.com"],
+]
+/// Where cloudd was seen fetching the contents of iCloud files outside Apple's domains: whole
+/// hosts, and cloudd's alone.
+private let storage: [String: Set<String>] = [
+    "com.apple.cloudd": ["gcs-us-00003.content-storage-download.googleapis.com",
+                         "us-std-00001.s3.dualstack.us-east-1.amazonaws.com"],
 ]
 
 struct AppleServicesTableTests {
@@ -54,7 +57,7 @@ struct AppleServicesTableTests {
     }
 
     @Test func generalPurposeToolsAreNeverCovered() {
-        for id in generalPurpose + thirdPartyAccounts {
+        for id in generalPurpose {
             #expect(AppleServices.table[id] == nil, "\(id) is in the table")
             #expect(!AppleServices.covers(SigningIdentity(signingID: id, teamID: nil)), "\(id)")
         }
@@ -66,20 +69,35 @@ struct AppleServicesTableTests {
         #expect(AppleServices.table["com.apple.Safari.SafeBrowsing"]?.contains { $0.wildcard } == false)
     }
 
-    /// dataaccessd and the contacts sync also sync accounts of other providers, which need a rule;
-    /// accountsd signs in to them and is not in the table at all.
+    /// dataaccessd and the contacts sync also sync accounts of other providers, and accountsd signs
+    /// in to them: those need a rule. The first two get iCloud only and accountsd the iTunes Store
+    /// only, where it was seen on 4 December 2026 (it was not in the table until then).
     @Test func otherProvidersAccountsNeedARule() {
+        let others = ["calendar.google.com", "www.googleapis.com", "accounts.google.com", "outlook.office365.com",
+                      "login.microsoftonline.com", "caldav.example.com"]
         for id in ["com.apple.dataaccess.dataaccessd", "com.apple.AddressBookSourceSync"] {
             let sync = SigningIdentity(signingID: id, teamID: nil)
             #expect(AppleServices.allows(sync, host: "p404-caldav.icloud.com"), "\(id)")
-            for host in ["calendar.google.com", "www.googleapis.com", "outlook.office365.com", "caldav.example.com"] {
-                #expect(!AppleServices.allows(sync, host: host), "\(id) \(host)")
-            }
+            for host in others { #expect(!AppleServices.allows(sync, host: host), "\(id) \(host)") }
         }
+        let accountsd = SigningIdentity(signingID: "com.apple.accountsd", teamID: nil)
+        #expect(AppleServices.table["com.apple.accountsd"]?.map(\.source) == ["*.itunes.apple.com"])
+        // The hosts it was seen at, and the same store host of another account.
+        for host in ["bag.itunes.apple.com", "p37-buy.itunes.apple.com", "p52-buy.itunes.apple.com"] {
+            #expect(AppleServices.allows(accountsd, host: host), "\(host)")
+        }
+        // Nothing of another provider, and no other domain of Apple's either.
+        for host in others + ["gateway.icloud.com", "gsa.apple.com", "itunes.apple.com.example.org"] {
+            #expect(!AppleServices.allows(accountsd, host: host), "\(host)")
+        }
+        // Apple platform code only, and only under that identifier.
+        #expect(!AppleServices.allows(SigningIdentity(signingID: "com.apple.accountsd", teamID: "ABCDE12345"),
+                                      host: "bag.itunes.apple.com"))
+        #expect(!AppleServices.covers(SigningIdentity(signingID: "com.apple.accountsd.accountsd", teamID: nil)))
     }
 
-    @Test func hostsStayOnApplesDomainsExceptForCertificateChecksAndRelays() {
-        var relaysListed: [String: Set<String>] = [:]
+    @Test func hostsStayOnApplesDomainsExceptForCertificateChecksRelaysAndStorage() {
+        var relaysListed: [String: Set<String>] = [:], storageListed: [String: Set<String>] = [:]
         for (id, patterns) in AppleServices.table {
             for pattern in patterns {
                 let host = pattern.wildcard ? String(pattern.suffix.dropFirst()) : pattern.suffix
@@ -87,14 +105,50 @@ struct AppleServicesTableTests {
                 if certificateServices.contains(id) {
                     #expect(apple || AppleServices.certificateHosts.contains(pattern.source), "\(id): \(pattern.source)")
                 } else if !apple {
-                    // A relay: a whole host, one of that service's.
-                    #expect(!pattern.wildcard && relays[id]?.contains(pattern.source) == true,
+                    // A relay or a storage host: a whole host, one of that service's.
+                    let relay = relays[id]?.contains(pattern.source) == true
+                    #expect(!pattern.wildcard && (relay || storage[id]?.contains(pattern.source) == true),
                             "\(id) may reach \(pattern.source), outside Apple's domains")
-                    relaysListed[id, default: []].insert(pattern.source)
+                    if relay {
+                        relaysListed[id, default: []].insert(pattern.source)
+                    } else {
+                        storageListed[id, default: []].insert(pattern.source)
+                    }
                 }
             }
         }
         #expect(relaysListed == relays)
+        #expect(storageListed == storage)
+    }
+
+    /// cloudd fetches the contents of iCloud files from storage that other companies run. It gets
+    /// the two hosts it was seen at on the Mac (5 November to 6 December 2026), whole, and one
+    /// more host of Apple's CDN.
+    @Test func clouddReachesTheStorageHostsItWasSeenAt() {
+        let cloudd = SigningIdentity(signingID: "com.apple.cloudd", teamID: nil)
+        for host in ["gcs-us-00003.content-storage-download.googleapis.com",
+                     "us-std-00001.s3.dualstack.us-east-1.amazonaws.com", "publicassets.cdn-apple.com",
+                     "gateway.icloud.com"] {
+            #expect(AppleServices.allows(cloudd, host: host), "\(host)")
+        }
+        // No other storage there: another number or region, the upload host, the service's own
+        // host, a name under the seen one, or anything else on those companies' domains.
+        for host in ["gcs-us-00002.content-storage-download.googleapis.com", "gcs-eu-00003.content-storage-download.googleapis.com",
+                     "gcs-us-00003.content-storage-upload.googleapis.com", "content-storage-download.googleapis.com",
+                     "storage.googleapis.com", "www.googleapis.com",
+                     "us-std-00002.s3.dualstack.us-east-1.amazonaws.com", "us-std-00001.s3.dualstack.eu-west-1.amazonaws.com",
+                     "us-std-00001.s3.amazonaws.com", "s3.dualstack.us-east-1.amazonaws.com",
+                     "someone.s3.dualstack.us-east-1.amazonaws.com", "x.us-std-00001.s3.dualstack.us-east-1.amazonaws.com",
+                     "us-std-00001.s3.dualstack.us-east-1.amazonaws.com.example.org", "images.cdn-apple.com"] {
+            #expect(!AppleServices.allows(cloudd, host: host), "\(host)")
+        }
+        // cloudd's alone, and Apple platform code only.
+        for id in ["com.apple.bird", "com.apple.akd", "com.apple.cloudphotod", "com.apple.accountsd", "com.apple.shazameventsd"] {
+            let other = SigningIdentity(signingID: id, teamID: nil)
+            for host in storage["com.apple.cloudd"] ?? [] { #expect(!AppleServices.allows(other, host: host), "\(id) \(host)") }
+        }
+        #expect(!AppleServices.allows(SigningIdentity(signingID: "com.apple.cloudd", teamID: "ABCDE12345"),
+                                      host: "us-std-00001.s3.dualstack.us-east-1.amazonaws.com"))
     }
 
     @Test func onlyApplePlatformCodeMatches() {
@@ -237,8 +291,8 @@ struct AppleServicesTableTests {
             ("com.apple.passd", ["smp-device-content.apple.com"], ["smp-device-content.apple.com"]),
             ("com.apple.remindd", ["configuration.apple.com"], ["configuration.apple.com"]),
             ("com.apple.sharingd", ["aidc.apple.com"], ["aidc.apple.com"]),
-            ("com.apple.shazameventsd", ["bag.itunes.apple.com", "gateway-oblivious.apple.com", "shazam-events.cdn-apple.com"],
-             ["bag.itunes.apple.com", "gateway-oblivious.apple.com", "shazam-events.cdn-apple.com"]),
+            ("com.apple.shazameventsd", ["bag.itunes.apple.com", "gateway-oblivious.apple.com", "shazam-events.cdn-apple.com", "apple-relay.cloudflare.com"],
+             ["bag.itunes.apple.com", "gateway-oblivious.apple.com", "shazam-events.cdn-apple.com", "apple-relay.cloudflare.com"]),
             ("com.apple.siriknowledged", ["p404-fmipmobile.icloud.com"], ["*.icloud.com"]),
             ("com.apple.stocks", ["bag.itunes.apple.com", "gateway.icloud.com"], ["bag.itunes.apple.com", "gateway.icloud.com"]),
             ("com.apple.storekitagent", ["bag.itunes.apple.com", "sandbox.itunes.apple.com"],
@@ -301,14 +355,19 @@ struct AppleServicesTableTests {
                 #expect(!AppleServices.allows(service, host: host), "\(id) \(host)")
             }
         }
-        // A relay is its service's alone: no other service reaches it, the third one seen there
-        // (twice) included, and neither service reaches another host of the relay's company.
+        // A relay is its service's alone: no other service reaches it, and no service reaches
+        // another host of the relay's company. Shazam's events daemon, seen at one relay 3 times
+        // and asked about until 6 December 2026, reaches that one and neither of the others.
         let safeBrowsing = SigningIdentity(signingID: "com.apple.Safari.SafeBrowsing", teamID: nil)
         let privateCloud = SigningIdentity(signingID: "com.apple.privatecloudcomputed", teamID: nil)
+        let shazam = SigningIdentity(signingID: "com.apple.shazameventsd", teamID: nil)
         #expect(AppleServices.allows(privateCloud, host: "apple-relay.fastly-edge.com"))
         #expect(!AppleServices.allows(safeBrowsing, host: "apple-relay.fastly-edge.com"))
         #expect(!AppleServices.allows(privateCloud, host: "ohttp-relay1.fastly-edge.com"))
-        for id in ["com.apple.shazameventsd", "com.apple.cloudd", "com.apple.akd", "com.apple.appstoreagent"] {
+        #expect(AppleServices.allows(shazam, host: "apple-relay.cloudflare.com"))
+        #expect(!AppleServices.allows(shazam, host: "apple-relay.fastly-edge.com"))
+        #expect(!AppleServices.allows(shazam, host: "ohttp-relay1.fastly-edge.com"))
+        for id in ["com.apple.cloudd", "com.apple.akd", "com.apple.appstoreagent", "com.apple.accountsd"] {
             let other = SigningIdentity(signingID: id, teamID: nil)
             for relay in ["apple-relay.cloudflare.com", "apple-relay.fastly-edge.com", "ohttp-relay1.fastly-edge.com"] {
                 #expect(!AppleServices.allows(other, host: relay), "\(id) \(relay)")

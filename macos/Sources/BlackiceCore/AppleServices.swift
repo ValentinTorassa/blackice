@@ -21,11 +21,15 @@
 // Never here: code that runs commands or fetches URLs on someone else's behalf. curl, nscurl,
 // python3, perl, ruby, the shells, ssh, scp, nc, git, osascript, Safari, WebKit's networking process
 // and nsurlsessiond (which downloads for any app) are left out, and AppleServicesTests checks it. An
-// agent that uses them still needs a rule or an approval. So is accountsd, which signs in to the
-// accounts the user adds (Google's among them); dataaccessd and the contacts sync get iCloud only.
-// Left out for the same reason in December 2026, though they were seen reaching only Apple's
-// domains: the service that runs the user's shortcuts in the background, which fetch any URL, and
-// two helpers of Safari, of which only the Safe Browsing service is here.
+// agent that uses them still needs a rule or an approval. Left out for the same reason in December
+// 2026, though they were seen reaching only Apple's domains: the service that runs the user's
+// shortcuts in the background, which fetch any URL, and two helpers of Safari, of which only the
+// Safe Browsing service is here.
+//
+// Accounts of other providers: accountsd signs in to the accounts the user adds (Google's among
+// them), and dataaccessd and the contacts sync fetch what those accounts hold. Each gets Apple's
+// hosts only, the iTunes Store's for accountsd and iCloud's for the other two, so such an account
+// still needs a rule. Until 6 December 2026 accountsd was not here at all.
 //
 // Where each entry comes from:
 // - "Mac": seen in the daemon's event log (events.jsonl) during ask-mode runs on a MacBook Air with
@@ -46,13 +50,25 @@
 // host on the Mac), so iCloud entries also list apple-dns.net and update entries aaplimg.com, both
 // Apple's own domains for those targets.
 //
-// Relays: Safe Browsing and Private Cloud Compute send their requests through a relay that another
-// company runs (Oblivious HTTP), so that Apple does not learn who asks, and the relay's host is on
-// that company's domain. From 12 November to 6 December 2026 the agent approved those hosts 23
-// times and denied them 28. Since 1.2.2 each of the two services gets the exact relay hosts it was
-// seen to use, with no pattern, and no other service gets them (decided on 6 December 2026): a
-// third service seen at one of them twice is still asked about. Besides the certificate checks
-// they are the only hosts here outside Apple's domains, and AppleServicesTests holds the list.
+// Relays: Safe Browsing, Private Cloud Compute and Shazam's events daemon send their requests
+// through a relay that another company runs (Oblivious HTTP), so that Apple does not learn who
+// asks, and the relay's host is on that company's domain. From 12 November to 6 December 2026 the
+// agent approved those hosts 23 times and denied them 28 for the first two; Shazam's daemon was
+// seen at one of them 3 times from 6 November, denied each time. Since 1.3.0 each of the three
+// services gets the exact relay hosts it was seen to use, with no pattern, and no other service
+// gets them (decided on 6 December 2026).
+//
+// Storage: iCloud may keep data in other companies' data centers as well as Apple's ("About
+// third-party data centers" in Apple's iCloud data security overview, support.apple.com/102651),
+// and cloudd fetches the contents of files from hosts on those companies' domains. On the Mac it
+// was seen at two: one of Google Cloud Storage, 21 times from 5 to 7 November 2026 (approved
+// twice, denied 15 times), and one of Amazon S3, 8 times on 5 and 6 December (approved twice,
+// denied once, 5 timed out). Since 1.3.0 cloudd gets those two hosts, whole: a pattern on such a
+// domain would cover anyone's storage there. The names carry a region and a number, so an account
+// whose files are kept elsewhere is still asked about.
+//
+// The certificate checks' hosts, the relays and the storage hosts are the only ones here outside
+// Apple's domains, and AppleServicesTests holds the list.
 //
 // Certificate checks: trustd (and ocspd, which macOS 27 still ships) fetch OCSP responses, CRLs and
 // missing intermediate certificates from the URLs inside the certificate being checked. They get a
@@ -145,6 +161,11 @@ public enum AppleServices {
         // Mac (12 November–6 December 2026): valid.apple.com. The updater of the revocation data trustd
         // checks certificates against. Only that host.
         ("com.apple.ValidUpdater", ["valid.apple.com"]),
+        // Mac (4 December 2026): bag.itunes.apple.com, p37-buy.itunes.apple.com, both approved. It signs in
+        // to the accounts the user adds, Google's among them, and was seen at www.googleapis.com for one:
+        // those need a rule. The number in p37-buy differs between accounts, so the entry takes the
+        // iTunes Store's domain, and nothing else.
+        ("com.apple.accountsd", ["*.itunes.apple.com"]),
         // Mac: gsas.apple.com. AuthKit, Apple Account sign-in.
         ("com.apple.akd", ["*.apple.com", "*.icloud.com"]),
         // Mac (0.3 runs, 3–4 November 2026): bag.itunes.apple.com. Apple Media Services accounts. Mac (12
@@ -195,8 +216,14 @@ public enum AppleServices {
         ("com.apple.campo", ["amp-api.apps.apple.com", "bag.itunes.apple.com"]),
         // known: captive portal detection.
         ("com.apple.captiveagent", ["captive.apple.com"]),
-        // Mac: gateway.icloud.com. Apple: iCloud and CloudKit hosts.
-        ("com.apple.cloudd", ["*.icloud.com", "*.icloud-content.com", "*.apple-cloudkit.com", "*.apple-dns.net"]),
+        // Mac: gateway.icloud.com. Apple: iCloud and CloudKit hosts. Mac (11 November 2026):
+        // publicassets.cdn-apple.com, only that host of the CDN. Mac (5 November–6 December 2026): the two
+        // storage hosts outside Apple's domains where it fetched files' contents, whole (see "Storage" at
+        // the top of this file).
+        ("com.apple.cloudd", ["*.icloud.com", "*.icloud-content.com", "*.apple-cloudkit.com", "*.apple-dns.net",
+                              "publicassets.cdn-apple.com",
+                              "gcs-us-00003.content-storage-download.googleapis.com",
+                              "us-std-00001.s3.dualstack.us-east-1.amazonaws.com"]),
         // Mac (12 November–6 December 2026): configuration.apple.com. iCloud Photos' daemon, seen fetching
         // its configuration. Only that host.
         ("com.apple.cloudphotod", ["configuration.apple.com"]),
@@ -332,10 +359,10 @@ public enum AppleServices {
         // that host; its link to nearby devices is not by name.
         ("com.apple.sharingd", ["aidc.apple.com"]),
         // Mac (12 November–6 December 2026): bag.itunes.apple.com, gateway-oblivious.apple.com,
-        // shazam-events.cdn-apple.com. Shazam's events. Only those hosts: it also reached a relay that is
-        // not on Apple's domain, twice, which is asked about.
+        // shazam-events.cdn-apple.com. Shazam's events. It also reaches a relay that is not on Apple's
+        // domain (see "Relays" at the top of this file). Only those hosts.
         ("com.apple.shazameventsd", ["bag.itunes.apple.com", "gateway-oblivious.apple.com",
-                                     "shazam-events.cdn-apple.com"]),
+                                     "shazam-events.cdn-apple.com", "apple-relay.cloudflare.com"]),
         // Mac (12 November–6 December 2026): p404-fmipmobile.icloud.com. Siri's knowledge daemon.
         ("com.apple.siriknowledged", ["*.icloud.com"]),
         // Mac: swscan.apple.com, xp.apple.com. Apple: software update hosts.
