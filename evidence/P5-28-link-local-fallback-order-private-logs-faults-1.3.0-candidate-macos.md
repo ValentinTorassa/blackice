@@ -9,7 +9,8 @@ about or dropped for it no more; in the half hour before, 1.2.1 had dropped iden
 0600, and its first line named the event log. A command that opened no connection left no run log, and `blackice
 report` counted the connections that sent nothing apart from the drops. The fault test's 29 checks pass.
 Of what 1.3.0 adds, this run shows none of these: a denial on a later step, a `[[deny]]` rule, an answer by a
-fallback agent, an event log set aside, a sleep, a failing hook's line from stdout. Phase 5.
+fallback agent, an event log set aside, a sleep, a failing hook's line from stdout. P5-29 records them on the same
+build, later that day and through the night. Phase 5.
 
 **Platform.** MacBook Air (Mac16,12), macOS 27.0.1 (26A434), arm64, System Integrity Protection on, FileVault on.
 Wi-Fi, with Tailscale connected. For the fault test the Wi-Fi service's DNS server was 1.1.1.1 and Tailscale's DNS
