@@ -313,7 +313,7 @@ public enum ProcessArguments {
         }
 
         /// The letters this interpreter takes after one dash, from its manual. nil where a word is
-        /// only looked up whole, as before 1.2.2: bun and deno, whose options differ by command,
+        /// only looked up whole, as before 1.3.0: bun and deno, whose options differ by command,
         /// and the interpreters with no table of their own.
         var letters: Letters? {
             switch self {

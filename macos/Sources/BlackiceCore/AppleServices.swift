@@ -38,7 +38,7 @@
 //   example), or kept alone where the service needs no other ("only that host"). An iCloud host
 //   that starts with pNNN- names the account's partition (p404 on that Mac), which differs between
 //   accounts, so an entry that saw one takes *.icloud.com. "Mac (12 November–6 December 2026)" is
-//   the second pass over that log, for 1.2.2: in those weeks the agent was asked about 43 services
+//   the second pass over that log, for 1.3.0: in those weeks the agent was asked about 43 services
 //   that reached only Apple's domains and were not here, and about hosts on Apple's domains that
 //   18 entries did not list, 226 of the 1,730 questions of 1 to 6 December. It approved nearly all
 //   of them, and the rest timed out while the Mac slept.
@@ -340,7 +340,7 @@ public enum AppleServices {
         // location services (geod's), for the places of photos.
         ("com.apple.photoanalysisd", ["bag.itunes.apple.com", "*.ls.apple.com"]),
         // Mac (0.3 runs, 3–4 November 2026): gateway-oblivious.apple.com. Private Cloud Compute. It also
-        // reaches its two relays, which are not on Apple's domains and were asked about until 1.2.2 (see
+        // reaches its two relays, which are not on Apple's domains and were asked about until 1.3.0 (see
         // "Relays" at the top of this file). Only those hosts.
         ("com.apple.privatecloudcomputed", ["gateway-oblivious.apple.com", "apple-relay.fastly-edge.com",
                                             "apple-relay.cloudflare.com"]),
