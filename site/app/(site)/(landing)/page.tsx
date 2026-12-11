@@ -24,11 +24,14 @@ function Inline({ text }: { text: string }) {
 
 const textLink =
   'text-foreground underline decoration-border-strong underline-offset-4 transition-colors hover:decoration-foreground'
+/* The links next to the one button of the first screen. */
+const quietLink =
+  'text-muted-foreground underline decoration-border-strong underline-offset-4 transition-colors hover:text-foreground hover:decoration-foreground'
 
 function Section({ id, label, children }: { id: string; label: string; children: React.ReactNode }) {
   return (
     <section className="mt-20" aria-labelledby={id}>
-      <h2 id={id} className="mb-6 border-t border-border pt-4 font-mono text-xs font-normal text-muted-foreground">
+      <h2 id={id} className="mb-6 border-t border-border pt-8 text-[26px] leading-[1.2] font-semibold tracking-[-0.035em]">
         {label}
       </h2>
       {children}
@@ -45,55 +48,59 @@ export default function Home() {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(homepageStructuredData).replace(/</g, '\\u003c') }}
       />
       <main className="mx-auto w-full max-w-[768px] px-6">
-        <section className="pt-24 text-center">
-          <h1 className="font-pixel text-[clamp(24px,4.4vw,32px)] leading-[1.15] font-medium text-balance">
+        <section className="pt-10 text-center max-[640px]:pt-8">
+          <h1 className="text-[clamp(30px,3.4vw,44px)] leading-[1.08] font-semibold tracking-[-0.045em] text-balance">
             {hero.headlineLines.map((line) => (
               <span key={line} className="min-[641px]:block">
                 {line}{' '}
               </span>
             ))}
           </h1>
-          <div className="mt-8 flex flex-wrap justify-center gap-x-6 gap-y-3 font-mono text-[13px]">
-            <FastLink href="/docs" className={textLink}>
-              read the docs
-            </FastLink>
-            <a href="#install" className="text-muted-foreground transition-colors hover:text-foreground">
-              install
+          <p className="mx-auto mt-4 max-w-[46ch] text-[17px] leading-[1.55] text-muted-foreground">{hero.lead}</p>
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-x-6 gap-y-3 text-sm">
+            <a
+              href="#install"
+              className="inline-flex h-[38px] items-center rounded-md bg-foreground px-4 font-medium text-background transition-opacity hover:opacity-90"
+            >
+              Install
             </a>
-            <a href={site.repo} className="text-muted-foreground transition-colors hover:text-foreground" target="_blank" rel="noreferrer">
-              view on github
+            <FastLink href="/docs" className={quietLink}>
+              Read the docs
+            </FastLink>
+            <a href={site.repo} className={quietLink} target="_blank" rel="noreferrer">
+              GitHub
             </a>
           </div>
           <FlowDiagram />
         </section>
 
-        <Section id="how-it-works" label="how it works">
-          <ol className="max-w-[600px] [counter-reset:step]">
+        <Section id="how-it-works" label="How it works">
+          <ol className="border-t border-border">
             {steps.map((step) => (
-              <li
-                key={step}
-                className="relative pl-10 text-muted-foreground [counter-increment:step] not-first:mt-4 before:absolute before:top-[3px] before:left-0 before:font-mono before:text-xs before:text-faint before:content-[counter(step,decimal-leading-zero)]"
-              >
+              <li key={step} className="border-b border-border py-3.5 text-muted-foreground">
                 <Inline text={step} />
               </li>
             ))}
           </ol>
         </Section>
 
-        <Section id="modes" label="modes">
-          <dl className="grid max-w-[600px] gap-x-6 gap-y-1 min-[641px]:grid-cols-[112px_minmax(0,1fr)] min-[641px]:gap-y-3">
+        <Section id="modes" label="Modes">
+          <dl className="border-t border-border">
             {modes.map((mode) => (
-              <div key={mode.name} className="contents">
+              <div
+                key={mode.name}
+                className="grid gap-x-6 gap-y-1 border-b border-border py-3.5 min-[641px]:grid-cols-[136px_minmax(0,1fr)]"
+              >
                 <dt>
                   <code className="text-foreground">{mode.name}</code>
                 </dt>
-                <dd className="text-muted-foreground max-[640px]:mb-3">{mode.body}</dd>
+                <dd className="text-muted-foreground">{mode.body}</dd>
               </div>
             ))}
           </dl>
         </Section>
 
-        <Section id="details" label="details">
+        <Section id="details" label="Details">
           <div className="max-w-[600px] text-muted-foreground [&_p+p]:mt-4">
             {details.map((paragraph) => (
               <p key={paragraph}>
@@ -103,7 +110,7 @@ export default function Home() {
           </div>
         </Section>
 
-        <Section id="one-command" label="one command">
+        <Section id="one-command" label="One command">
           <p className="mb-4 max-w-[600px] text-muted-foreground">
             <Inline text={oneCommand.intro} /> The{' '}
             <FastLink href="/docs/cli#one-commands-connections" className={textLink}>
@@ -117,7 +124,7 @@ export default function Home() {
           <CodeBlock code={oneCommand.command}>{oneCommand.example}</CodeBlock>
         </Section>
 
-        <Section id="configuration" label="configuration">
+        <Section id="configuration" label="Configuration">
           <p className="mb-4 max-w-[600px] text-muted-foreground">
             <Inline text={configIntro} /> The{' '}
             <FastLink href="/docs/configuration" className={textLink}>
@@ -128,7 +135,7 @@ export default function Home() {
           <CodeBlock code={configExample}>{configExample}</CodeBlock>
         </Section>
 
-        <Section id="install" label={`install ${release.version}`}>
+        <Section id="install" label={`Install ${release.version}`}>
           <p className="max-w-[600px] text-muted-foreground">
             <Inline text={status} />
           </p>
@@ -160,7 +167,7 @@ export default function Home() {
         </Section>
 
         {demo.src ? (
-          <Section id="demo" label="demo">
+          <Section id="demo" label="Demo">
             <DemoVideo />
           </Section>
         ) : null}

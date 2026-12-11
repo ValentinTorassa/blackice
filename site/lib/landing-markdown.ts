@@ -11,6 +11,8 @@ export function createLandingMarkdown(): string {
     '',
     hero.headline,
     '',
+    hero.lead,
+    '',
     '## How it works',
     '',
     ...steps.map((step, index) => `${index + 1}. ${step}`),

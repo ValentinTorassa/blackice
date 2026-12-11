@@ -13,6 +13,8 @@ const headlineLines = ['A headless application firewall', 'for macOS, operated t
 export const hero = {
   headline: site.headline,
   headlineLines,
+  /* The one sentence under the headline: steps 2 and 3 of "how it works". */
+  lead: 'It lets each connection through, drops it, or holds it until you answer from the terminal.',
 }
 
 export const seeAlso = [

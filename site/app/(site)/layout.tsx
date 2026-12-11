@@ -1,6 +1,5 @@
 import type { Metadata, Viewport } from 'next'
 import { Geist, Geist_Mono } from 'next/font/google'
-import { GeistPixelSquare } from 'geist/font/pixel'
 import { Analytics } from '@vercel/analytics/next'
 
 import { SiteHeader } from '@/components/landing/site-header'
@@ -48,7 +47,7 @@ export default function SiteRootLayout({ children }: Readonly<{ children: React.
         <script id="site-nav-active" dangerouslySetInnerHTML={{ __html: siteNavBootstrapScript }} />
       </head>
       <body
-        className={`${geistSans.variable} ${geistMono.variable} ${GeistPixelSquare.variable} bg-background font-sans antialiased`}
+        className={`${geistSans.variable} ${geistMono.variable} bg-background font-sans antialiased`}
       >
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
           {/* SiteHeader lives in the shared root so it persists across
