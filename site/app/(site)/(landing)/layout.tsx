@@ -3,7 +3,8 @@ import type { Metadata, Viewport } from 'next'
 import { Footer } from '@/components/footer'
 import { ogShared, site, twitterShared } from '@/lib/site-metadata'
 
-const title = `${site.name}: ${site.headline}`
+/* The tab and share title. The page's own h1 is site.headline. */
+const title = `${site.name} · a headless application firewall for macOS`
 
 /* metadataBase is inherited from the (site) root layout; openGraph/twitter
    are NOT (Next replaces them wholesale), hence the shared spreads. */

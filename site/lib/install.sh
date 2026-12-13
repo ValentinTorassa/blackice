@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs blackice on a Mac:
 #
-#   curl -fsSL https://blackice-macos.vercel.app/install.sh | sh
+#   curl -fsSL https://blackice.valentorassa.com/install.sh | sh
 #
 # Downloads the release zip and its checksum from GitHub, checks that the zip has the SHA-256 this
 # script pins and the release's .sha256 file names, then the app's signature and Gatekeeper's
@@ -35,8 +35,8 @@ EXTENSION=Contents/Library/SystemExtensions/com.valentorassa.blackice.filter.sys
 APPLICATIONS=${BLACKICE_APPLICATIONS:-/Applications}
 APP=$APPLICATIONS/Blackice.app
 EXECUTABLE=$APP/Contents/MacOS/blackice
-SCRIPT_URL=https://blackice-macos.vercel.app/install.sh
-GUIDE=https://blackice-macos.vercel.app/docs/install
+SCRIPT_URL=https://blackice.valentorassa.com/install.sh
+GUIDE=https://blackice.valentorassa.com/docs/install
 
 say() { printf '%s\n' "$*"; }
 fail() {

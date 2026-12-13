@@ -1,0 +1,80 @@
+<!doctype html>
+<!-- The share image, public/og.png (1200 by 630), which lib/site-metadata.ts names as og:image.
+     It is the site's first screen in its dark theme: the black and the ink of app/globals.css,
+     Geist at the weight and tracking of the header and the h1, the mark of app/icon.svg, the
+     name and the headline, broken where the page breaks it. After editing, from site/:
+
+       google-chrome --headless=new --hide-scrollbars --force-device-scale-factor=1 \
+         --window-size=1200,630 --screenshot=public/og.png lib/og.html
+
+     Geist is read from node_modules (the geist package), so run `npm ci` first. Check that the
+     PNG is 1200 by 630, and commit both files. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>blackice share image</title>
+    <style>
+      @font-face {
+        font-family: 'Geist';
+        font-weight: 600;
+        src: url('../node_modules/geist/dist/fonts/geist-sans/Geist-SemiBold.woff2') format('woff2');
+      }
+      html,
+      body {
+        margin: 0;
+      }
+      body {
+        box-sizing: border-box;
+        width: 1200px;
+        height: 630px;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 46px;
+        background: #000000; /* --background, dark */
+        color: #ededed; /* --foreground, dark */
+        font-family: 'Geist', sans-serif;
+        font-weight: 600;
+        text-align: center;
+        -webkit-font-smoothing: antialiased;
+      }
+      /* The header's name, with the mark beside it. */
+      .name {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        font-size: 46px;
+        line-height: 1;
+        letter-spacing: -0.01em;
+      }
+      .name svg {
+        width: 50px;
+        height: 50px;
+        fill: currentColor;
+      }
+      /* The h1 of the landing page. */
+      h1 {
+        margin: 0;
+        font-size: 66px;
+        font-weight: 600;
+        line-height: 1.08;
+        letter-spacing: -0.045em;
+      }
+      h1 span {
+        display: block;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="name">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2L28 9V23L16 30L4 23V18H16V14H4V9Z" /></svg>
+      blackice
+    </div>
+    <h1>
+      <span>A headless application firewall</span>
+      <span>for macOS, operated through a CLI.</span>
+    </h1>
+  </body>
+</html>
