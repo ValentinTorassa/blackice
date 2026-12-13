@@ -13,15 +13,15 @@ You need a Mac with Apple silicon, macOS 14.4 or later, and an admin account.
 ## With the install script
 
 ```console
-$ curl -fsSL https://blackice-macos.vercel.app/install.sh | sh
+$ curl -fsSL https://blackice.valentorassa.com/install.sh | sh
 ```
 
-The [script](https://github.com/ValentinTorassa/blackice/blob/main/site/lib/install.sh) downloads the zip from the GitHub release and checks it: its SHA-256 against the one the script pins and the release's `.sha256` file, then the signature (Developer ID, Team ID M294LK997M), the notarization and the version. Then it copies Blackice.app to `/Applications` and writes `~/.local/bin/blackice` (`BLACKICE_BIN_DIR` picks another folder). It starts nothing. Run it as your user, without `sudo`. To replace another installed version, add `--force`: `curl -fsSL https://blackice-macos.vercel.app/install.sh | sh -s -- --force`.
+The [script](https://github.com/ValentinTorassa/blackice/blob/main/site/lib/install.sh) downloads the zip from the GitHub release and checks it: its SHA-256 against the one the script pins and the release's `.sha256` file, then the signature (Developer ID, Team ID M294LK997M), the notarization and the version. Then it copies Blackice.app to `/Applications` and writes `~/.local/bin/blackice` (`BLACKICE_BIN_DIR` picks another folder). It starts nothing. Run it as your user, without `sudo`. To replace another installed version, add `--force`: `curl -fsSL https://blackice.valentorassa.com/install.sh | sh -s -- --force`.
 
 The script's checks hold only if the script is the real one, and this site serves it: whoever controls the site controls what runs. To read it before it runs:
 
 ```console
-$ curl -fsSL -o install.sh https://blackice-macos.vercel.app/install.sh
+$ curl -fsSL -o install.sh https://blackice.valentorassa.com/install.sh
 $ less install.sh
 $ sh install.sh
 ```

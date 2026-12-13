@@ -11,6 +11,7 @@ export function getDocsMetadata(href: string): Metadata {
   return {
     title,
     description,
+    alternates: { canonical: href },
     openGraph: { ...ogShared, type: 'website', url: href, title, description },
     twitter: { ...twitterShared, title, description },
   }

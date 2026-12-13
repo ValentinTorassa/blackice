@@ -11,7 +11,7 @@ any app, and has three modes:
 A menu bar icon shows the mode and what waits. In any mode, `blackice run --log -- COMMAND` logs what one command,
 and every program it starts, connects to. Starting, stopping, switching modes and answering take Touch ID.
 
-Docs: [blackice-macos.vercel.app](https://blackice-macos.vercel.app)
+Docs: [blackice.valentorassa.com](https://blackice.valentorassa.com)
 
 1.3.0 has run on one Mac, a MacBook Air with macOS 27.0.1; macOS 14 and 15 are not tested yet. A `blackice.toml`
 that works in 1.0 keeps working in every 1.x. Each run is recorded in [`evidence/`](evidence/),
@@ -22,7 +22,7 @@ each release in [CHANGELOG.md](CHANGELOG.md), and the open problems in [`docs/pl
 Apple silicon and macOS 14.4 or later.
 
 ```console
-$ curl -fsSL https://blackice-macos.vercel.app/install.sh | sh
+$ curl -fsSL https://blackice.valentorassa.com/install.sh | sh
 $ blackice start
 ```
 
@@ -35,7 +35,7 @@ $ brew install --cask valentintorassa/tap/blackice
 
 The first `start` asks a few questions, writes `~/.config/blackice/blackice.toml` and opens System Settings so you
 can allow the extension. [`docs/install.md`](docs/install.md) has the rest, uninstalling included, and the
-[configuration docs](https://blackice-macos.vercel.app/docs/configuration) cover every key.
+[configuration docs](https://blackice.valentorassa.com/docs/configuration) cover every key.
 
 ## Agents
 
@@ -60,7 +60,7 @@ $ blackice run --log -- claude
 runs claude in your terminal and logs every connection it opens, and those of every program it starts, with the host,
 to `~/Library/Logs/blackice/runs/`. While it runs, `blackice status` and the menu bar list it, with its log, which
 `tail -f` follows; when it ends, the hosts are summed up. It works in any mode and takes no Touch ID: the run changes
-no verdict. It is a log, not a sandbox: work handed to another process is not in it. The [CLI docs](https://blackice-macos.vercel.app/docs/cli#one-commands-connections)
+no verdict. It is a log, not a sandbox: work handed to another process is not in it. The [CLI docs](https://blackice.valentorassa.com/docs/cli#one-commands-connections)
 have what each line holds and what the run leaves out.
 
 ## Safety approach
@@ -76,7 +76,7 @@ does not make the agent's judgment reliable. If nobody answers, the connection i
 
 A `[[deny]]` rule in `blackice.toml` is your own refusal, and it lasts: in ask and block-all the app's connections
 to those hosts are dropped without asking, whatever a rule, an approval or the deciding agent says. `blackice deny
---save` writes one. The [configuration docs](https://blackice-macos.vercel.app/docs/configuration#deny-rules) say
+--save` writes one. The [configuration docs](https://blackice.valentorassa.com/docs/configuration#deny-rules) say
 what it covers and the one case it can miss.
 
 To report a vulnerability, see [`SECURITY.md`](SECURITY.md).

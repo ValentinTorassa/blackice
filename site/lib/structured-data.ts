@@ -1,4 +1,10 @@
+import { getDocsPage } from '@/lib/docs-nav'
 import { canonicalSiteUrl, site } from '@/lib/site-metadata'
+
+function authorId(index: number): string {
+  const author = site.authors[index]
+  return 'id' in author ? author.id : `${canonicalSiteUrl}/#author-${index + 1}`
+}
 
 /* JSON-LD identity for the homepage. Every value is already published in the
    repository: the name, license, platform, links, and author. */
@@ -19,11 +25,11 @@ export const homepageStructuredData = {
       operatingSystem: 'macOS',
       license: 'https://www.apache.org/licenses/LICENSE-2.0',
       isAccessibleForFree: true,
-      author: site.authors.map((_, index) => ({ '@id': `${canonicalSiteUrl}/#author-${index + 1}` })),
+      author: site.authors.map((_, index) => ({ '@id': authorId(index) })),
     },
     ...site.authors.map((author, index) => ({
       '@type': 'Person',
-      '@id': `${canonicalSiteUrl}/#author-${index + 1}`,
+      '@id': authorId(index),
       name: author.name,
       url: author.url,
     })),
@@ -35,4 +41,30 @@ export const homepageStructuredData = {
       description: site.headline,
     },
   ],
+}
+
+/* The trail to a documentation page: the site, the docs, then the page. The
+   introduction is the docs' own address, so its trail ends there. Returns
+   nothing for a path that is not a documentation page. */
+export function getDocsBreadcrumbs(pathname: string) {
+  const href = pathname.length > 1 ? pathname.replace(/\/$/, '') : pathname
+  const page = getDocsPage(href)
+  if (!page) return null
+
+  const trail = [
+    { name: site.name, path: '/' },
+    { name: 'Docs', path: '/docs' },
+    ...(href === '/docs' ? [] : [{ name: page.title, path: href }]),
+  ]
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    '@id': `${canonicalSiteUrl}${href}#breadcrumb`,
+    itemListElement: trail.map((item, index) => ({
+      '@type': 'ListItem',
+      position: index + 1,
+      name: item.name,
+      item: new URL(item.path, canonicalSiteUrl).toString(),
+    })),
+  }
 }

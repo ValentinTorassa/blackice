@@ -21,6 +21,10 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   poweredByHeader: false,
+  /* The day of the build, fixed in the bundle: the sitemap's lastmod. */
+  env: {
+    BUILD_DATE: new Date().toISOString().slice(0, 10),
+  },
   /* The Tailwind CSS is ~7.5 KiB, so ship it in a <style> tag with the HTML
      instead of a render-blocking <link>. Production builds only. */
   experimental: {
