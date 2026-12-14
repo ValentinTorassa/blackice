@@ -1,5 +1,5 @@
 import { demo } from '@/lib/demo'
-import { configExample, configIntro, details, hero, install, modes, oneCommand, status, steps } from '@/lib/landing-content'
+import { configExample, configIntro, details, faq, hero, install, modes, oneCommand, status, steps } from '@/lib/landing-content'
 import { release } from '@/lib/release'
 import { canonicalSiteUrl, site } from '@/lib/site-metadata'
 
@@ -59,6 +59,9 @@ export function createLandingMarkdown(): string {
     install.next,
     '',
     ...(demo.src ? ['## Demo', '', `[Demo video](${demo.src})`, ''] : []),
+    '## Questions',
+    '',
+    ...faq.flatMap((item) => [`### ${item.question}`, '', item.answer, '']),
     '## More',
     '',
     `- [Documentation](${canonicalSiteUrl}/docs.md)`,

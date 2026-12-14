@@ -4,7 +4,7 @@ import { FastLink } from '@/components/fast-link'
 import { DemoVideo } from '@/components/landing/demo-video'
 import { FlowDiagram } from '@/components/landing/flow-diagram'
 import { demo } from '@/lib/demo'
-import { configExample, configIntro, details, hero, install, modes, oneCommand, status, steps } from '@/lib/landing-content'
+import { configExample, configIntro, details, faq, hero, install, modes, oneCommand, status, steps } from '@/lib/landing-content'
 import { release } from '@/lib/release'
 import { site } from '@/lib/site-metadata'
 import { homepageStructuredData } from '@/lib/structured-data'
@@ -171,6 +171,19 @@ export default function Home() {
             <DemoVideo />
           </Section>
         ) : null}
+
+        <Section id="faq" label="Questions">
+          <div className="border-t border-border">
+            {faq.map((item) => (
+              <div key={item.question} className="border-b border-border py-3.5">
+                <h3 className="font-medium">{item.question}</h3>
+                <p className="mt-1 max-w-[600px] text-muted-foreground">
+                  <Inline text={item.answer} />
+                </p>
+              </div>
+            ))}
+          </div>
+        </Section>
       </main>
     </>
   )

@@ -80,3 +80,45 @@ export const configExample = `mode = "ask"
 [[allow]]
 app = "com.apple.curl"
 hosts = ["pypi.org"]`
+
+export type Question = { question: string; answer: string }
+
+/* The questions at the end of the home. The page, its JSON-LD (FAQPage) and
+   the markdown twin read this one list; the JSON-LD drops the backticks.
+   Every answer comes from the README or the docs. */
+export const faq: Question[] = [
+  {
+    question: 'Is there a headless application firewall for macOS that works from the command line?',
+    answer:
+      'Yes, blackice is an application firewall for macOS that you run from the command line, with no window. It sees every new outbound connection, from any app, and lets it through, drops it or holds it until you answer, by the mode and your rules. A menu bar icon shows the mode and what waits.',
+  },
+  {
+    question: 'How can an AI agent approve or deny outgoing connections on macOS?',
+    answer:
+      'With blackice in ask mode, a connection that no rule covers is held until an agent such as Claude Code, fx, Codex or opencode approves or denies it. `blackice agent connect claude-code` gives the agent a home and a sign-in of its own, tests it on a sample connection, and adds its hook and a rule that lets it reach its model. The agent answers `approve` with a duration, or `deny`, and with no answer in time the connection is dropped.',
+  },
+  {
+    question: "Is it safe to let an AI agent decide my Mac's network access?",
+    answer:
+      "blackice limits what a wrong answer can allow, and it does not make the agent's judgment reliable. The agent sees where a connection goes, never what it sends, and it can approve or deny only the app and destination of the event it received, for at most 24 hours. Changing the saved rules or answering by hand takes Touch ID.",
+  },
+  {
+    question: 'Is blackice a sandbox?',
+    answer:
+      'No, blackice controls new outbound connections, not file writes, local commands or the contents of a request to an allowed service. It cannot undo an action, and a harmful request to a destination that is already allowed can still pass.',
+  },
+  {
+    question: 'What do I need to install blackice?',
+    answer: `You need a Mac with Apple silicon, macOS 14.4 or later, and an admin account. Install it with \`${release.curl}\` or with Homebrew, then run \`blackice start\`, which asks a few questions and opens System Settings so you can allow the extension. So far it has run on one Mac, with macOS 27.0.1, and macOS 14 and 15 are not tested yet.`,
+  },
+  {
+    question: 'Is blackice free?',
+    answer:
+      "Yes, blackice is free and open source, under the Apache-2.0 license. An agent that answers for you signs in with its own account. Claude Code's decisions count against your Claude account's usage, Codex needs a ChatGPT plan, and fx is billed to your Vercel team's AI Gateway.",
+  },
+  {
+    question: 'Who makes blackice?',
+    answer:
+      'Valentín Torassa Colombero and Esteban Suárez make blackice. Agents run on our machines all day, and we want them to decide network access without anyone clicking Allow.',
+  },
+]
