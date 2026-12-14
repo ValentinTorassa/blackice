@@ -1,4 +1,5 @@
 import { getDocsPage } from '@/lib/docs-nav'
+import { faq } from '@/lib/landing-content'
 import { canonicalSiteUrl, site } from '@/lib/site-metadata'
 
 function authorId(index: number): string {
@@ -39,6 +40,19 @@ export const homepageStructuredData = {
       name: site.name,
       url: canonicalSiteUrl,
       description: site.headline,
+    },
+    /* The questions at the end of the home, as the page shows them: the
+       markdown's backticks become plain text. */
+    {
+      '@type': 'FAQPage',
+      '@id': `${canonicalSiteUrl}/#faq`,
+      isPartOf: { '@id': `${canonicalSiteUrl}/#website` },
+      about: { '@id': `${canonicalSiteUrl}/#software` },
+      mainEntity: faq.map((item) => ({
+        '@type': 'Question',
+        name: item.question,
+        acceptedAnswer: { '@type': 'Answer', text: item.answer.replace(/`([^`]+)`/g, '$1') },
+      })),
     },
   ],
 }

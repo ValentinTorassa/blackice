@@ -68,6 +68,19 @@ test('production documentation metadata, Markdown exports and HTML 404s', { time
   assert.deepEqual(authors, ['https://valentorassa.com/#person', `${siteUrl}/#author-2`])
   for (const id of authors) assert.ok(graph.some((node) => node['@type'] === 'Person' && node['@id'] === id), id)
 
+  // The questions read the same on the page, in its FAQPage and in the markdown twin.
+  const faqPage = graph.find((node) => node['@type'] === 'FAQPage')
+  assert.equal(faqPage['@id'], `${siteUrl}/#faq`)
+  const plain = (html) => html.replace(/<[^>]+>/g, '').replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
+  const faqSection = home.body.match(/<section[^>]*aria-labelledby="faq"[^>]*>([\s\S]*?)<\/section>/)?.[1]
+  assert.ok(faqSection, 'The home has no questions section')
+  const shown = [...faqSection.matchAll(/<h3[^>]*>([\s\S]*?)<\/h3>\s*<p[^>]*>([\s\S]*?)<\/p>/g)].map(([, question, answer]) => [plain(question), plain(answer)])
+  assert.ok(shown.length > 0)
+  assert.deepEqual(faqPage.mainEntity.map((item) => [item.name, item.acceptedAnswer.text]), shown)
+  const twin = await request('/index.md')
+  const twinQuestions = [...twin.body.split('\n## Questions\n')[1].matchAll(/^### (.+)\n\n(.+)$/gm)].map(([, question, answer]) => [question, answer.replace(/`([^`]+)`/g, '$1')])
+  assert.deepEqual(twinQuestions, shown)
+
   const image = await fetch(`http://127.0.0.1:${port}/og.png`, { signal: AbortSignal.timeout(5000) })
   assert.equal(image.status, 200)
   assert.match(image.headers.get('content-type'), /image\/png/)
